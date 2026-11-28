@@ -47,6 +47,13 @@ data class QuestionProgressUi(
             return "已掌握 $mastered/${knowledgePoints.size} 个知识点"
         }
 
+    /**
+     * 题目所属学科：第一个知识点（按编号顺序）的分类名；用于卡片首行「学科+来源」
+     * （2026-11-28 用户要求，与错题本题卡口径一致）。
+     */
+    val subjectName: String?
+        get() = knowledgePoints.minByOrNull { it.number }?.categoryName?.takeIf { it.isNotBlank() }
+
     /** 题目关联知识点所属的科目（去重、按知识点编号顺序）；用于科目筛选。 */
     val categoryNames: List<String>
         get() = knowledgePoints

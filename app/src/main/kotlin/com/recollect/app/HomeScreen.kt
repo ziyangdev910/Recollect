@@ -282,7 +282,9 @@ internal fun HomeScreen(
         HomeBottomBar(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                // 底部留白略大于顶部：部分设备导航栏透明不占位或使用手势导航，
+                // 胶囊若贴得太近会压在手势触发区上，操作时容易误触。
+                .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 32.dp),
             onCreateQuestion = onCreateQuestion,
             onCreatePlan = onCreatePlan,
             onScan = onScan,

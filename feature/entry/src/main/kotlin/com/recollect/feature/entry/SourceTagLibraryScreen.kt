@@ -246,7 +246,7 @@ fun SourceTagLibraryScreen(
 fun SourceTagManagerDialog(
     viewModel: SourceTagLibraryViewModel,
     onDismiss: () -> Unit,
-    /** 打开时默认选中的学科；从具体学科的错题本录入时传入当前学科，主页进入为 null（「全部」）。 */
+    /** 打开时默认选中的学科；null 表示不预选（显示全部条目），默认值由调用方决定。 */
     initialCategoryId: String? = null,
 ) {
     Dialog(

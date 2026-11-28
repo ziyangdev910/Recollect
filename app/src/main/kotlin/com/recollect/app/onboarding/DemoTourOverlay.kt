@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -255,6 +256,11 @@ private fun RunningOverlay(
                 // 扫描页快门是 16dp 圆角的方块，不再用胶囊圆角。
                 DemoTarget.SCAN_SHEET -> 16.dp.toPx()
 
+                // 抽屉面板与抽屉条目沿用抽屉自身的圆角风格。
+                DemoTarget.DRAWER_PANEL -> 22.dp.toPx()
+                DemoTarget.DRAWER_DAILY_MINUTES -> 10.dp.toPx()
+                DemoTarget.HOME_MENU -> 14.dp.toPx()
+
                 DemoTarget.CONFIRM_CONTENT -> 0f
                 else -> (hole.height / 2f).coerceAtMost(28.dp.toPx())
             }
@@ -265,6 +271,10 @@ private fun RunningOverlay(
         ScrimHole(spotlight, holeRadiusPx)
 
         val topDp = with(density) { contentTopPx.toDp() }
+        // 抽屉条目集中在屏幕上方：这两个收尾段落把说明条移到底部，
+        // 避免长文案盖住正在介绍的高亮入口。
+        val barAtBottom = state.stop.target == DemoTarget.DRAWER_PANEL ||
+            state.stop.target == DemoTarget.DRAWER_DAILY_MINUTES
         InstructionBar(
             stop = state.stop,
             canFinish = canFinish,
@@ -273,11 +283,20 @@ private fun RunningOverlay(
             onSkip = onSkip,
             onUse = onUse,
             onBarHeightChanged = onBarHeightChanged,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset(y = topDp)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp),
+            modifier = if (barAtBottom) {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    // 底部说明条避让系统导航栏/手势区，避免按钮贴近屏幕底边。
+                    .navigationBarsPadding()
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 24.dp)
+            } else {
+                Modifier
+                    .align(Alignment.TopStart)
+                    .offset(y = topDp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            },
         )
     }
 }
@@ -413,13 +432,7 @@ private fun InstructionBar(
                 fontWeight = FontWeight.SemiBold,
             )
             val bodyText = buildString {
-                append(
-                    bodyOverride ?: if (stop.mode == DemoStopMode.FINISH && canFinish) {
-                        stop.completedBody ?: stop.body
-                    } else {
-                        stop.body
-                    },
-                )
+                append(bodyOverride ?: stop.body)
                 stop.tip?.let { tip ->
                     append('\n')
                     append(tip)

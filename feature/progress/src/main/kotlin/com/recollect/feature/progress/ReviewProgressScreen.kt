@@ -645,7 +645,13 @@ private fun QuestionProgressCard(question: QuestionProgressUi) {
     val colors = MaterialTheme.colorScheme
     // 不能按 "-" 直接拆分来源：无来源题目的 sourcePage 只有编号（如 "1"），
     // 旧实现用 split("-")[1] 会在滚动到这类卡片时抛 IndexOutOfBoundsException。
-    val labelLines = formatQuestionLabelLines(question.sourcePage, question.questionNumber)
+    // 与错题本、确认页等一致：首行为「学科+来源」（无来源时为「第X份学科试卷」），
+    // 第二行为「第X页 第Y题」；题目没有关联知识点时退回只显示来源。
+    val labelLines = formatQuestionLabelLines(
+        question.sourcePage,
+        question.questionNumber,
+        question.subjectName,
+    )
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),

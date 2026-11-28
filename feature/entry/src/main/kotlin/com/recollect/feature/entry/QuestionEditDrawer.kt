@@ -747,9 +747,9 @@ private fun QuestionDrawerForm(
     if (showSourceManager) {
         SourceTagManagerDialog(
             viewModel = sourceTagViewModel,
-            // 从某个学科的错题本进入并打开「管理来源」时默认选中该学科；
-            // 从主页进入未选学科时保持「全部」（2026-11-28 用户要求）。
-            initialCategoryId = selectedSubjectId,
+            // 已选科目时默认选中该科目；未选科目时默认选中学科列表中的第一个
+            //（2026-11-28 用户要求，取代此前未选科目时显示全部的做法）。
+            initialCategoryId = selectedSubjectId ?: knowledgeCategories.firstOrNull()?.id,
             onDismiss = {
                 showSourceManager = false
                 // 窗口内可能新增/编辑/删除来源：关闭时同步最新候选，已填表单保持不变。
@@ -781,9 +781,9 @@ private fun QuestionDrawerForm(
     if (showKnowledgeManager) {
         KnowledgePointManagerDialog(
             viewModel = knowledgePointViewModel,
-            // 从某个科目的错题本进入并打开「管理知识点」时默认选中该科目；
-            // 从主页进入未选科目时保持「全部」（2026-11-28 用户要求）。
-            initialCategoryId = selectedSubjectId,
+            // 已选科目时默认选中该科目；未选科目时默认选中学科列表中的第一个
+            //（2026-11-28 用户要求，取代此前未选科目时显示全部的做法）。
+            initialCategoryId = selectedSubjectId ?: knowledgeCategories.firstOrNull()?.id,
             onDismiss = {
                 showKnowledgeManager = false
                 val managerState = knowledgePointViewModel.state

@@ -190,6 +190,29 @@ class ReviewProgressAggregatorTest {
 
         assertEquals(listOf("数学", "语文"), ui.categoryNames)
         assertEquals(modified, ui.updatedAt)
+        // 卡片首行「学科+来源」取编号最小的知识点所属分类。
+        assertEquals("数学", ui.subjectName)
+    }
+
+    @Test
+    fun `question subject follows lowest knowledge point number and is null without knowledge points`() {
+        val rows = listOf(
+            question(
+                id = "q1",
+                number = "T-1",
+                // 故意乱序传入：学科取编号最小的知识点，而不是列表首项。
+                knowledgePoints = listOf(
+                    knowledgePoint("kp2", 2, today, categoryName = "语文"),
+                    knowledgePoint("kp1", 1, today, categoryName = "数学"),
+                ),
+            ),
+            question(id = "q2", number = "T-2", knowledgePoints = emptyList()),
+        )
+
+        val ui = ReviewProgressAggregator.build(rows, today).questions.associateBy { it.questionId }
+
+        assertEquals("数学", ui.getValue("q1").subjectName)
+        assertNull(ui.getValue("q2").subjectName)
     }
 
     @Test

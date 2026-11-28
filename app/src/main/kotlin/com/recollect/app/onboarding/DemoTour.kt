@@ -13,9 +13,12 @@ internal enum class DemoTourStage(val number: Int, val label: String) {
     PRINT(3, "打印计划"),
     SCAN(4, "扫描回读"),
     CONFIRM(5, "确认结果"),
+
+    /** 收尾：确认提交后认识首页左侧抽屉里的常用入口（2026-11-28 用户要求）。 */
+    FEATURES(6, "熟悉功能"),
     ;
 
-    val progressLabel: String get() = "第 $number / 5 步"
+    val progressLabel: String get() = "第 $number / ${entries.size} 步"
 }
 
 /** 黑底蒙层要挖出的真实控件。 */
@@ -38,6 +41,15 @@ internal enum class DemoTarget {
 
     /** 确认页整块内容区：保持可操作，只把顶部说明条与四周压暗。 */
     CONFIRM_CONTENT,
+
+    /** 首页顶栏左侧的三横线按钮：打开左侧抽屉。 */
+    HOME_MENU,
+
+    /** 左侧抽屉面板：展示抽屉入口（此时抽屉锁定，只能看不能点）。 */
+    DRAWER_PANEL,
+
+    /** 抽屉中的「每日复习时长」条目：收尾重点提示。 */
+    DRAWER_DAILY_MINUTES,
 }
 
 /** 当前段如何前进。 */
@@ -48,7 +60,7 @@ internal enum class DemoStopMode {
     /** 操作段：等用户在真实页面点击高亮控件。 */
     WAIT_TAP,
 
-    /** 第五步：用户提交确认后，说明条上的「开始使用」才可用。 */
+    /** 收尾：说明条上的「开始使用」可用后结束演示。 */
     FINISH,
 }
 
@@ -59,13 +71,11 @@ internal enum class DemoTourStop(
     val mode: DemoStopMode,
     val target: DemoTarget,
     val tip: String? = null,
-    /** 第五步提交成功后的说明。 */
-    val completedBody: String? = null,
 ) {
     WELCOME(
         stage = DemoTourStage.RECORD,
         title = "欢迎使用拾知！",
-        body = "现在开始使用引导，带你从录入一道题开始，完整走一遍生成计划、打印、扫描回读和确认的完整复习流程。跟着提示操作即可，随时可以跳过。",
+        body = "现在开始使用引导，带你完整走一遍生成计划、打印计划、扫描回读和确认识别结果的完整复习流程。跟着提示操作即可，随时可以跳过。",
         mode = DemoStopMode.NEXT,
         target = DemoTarget.WELCOME,
     ),
@@ -122,7 +132,7 @@ internal enum class DemoTourStop(
     FORM_SAVE(
         stage = DemoTourStage.RECORD,
         title = "保存这道题",
-        body = "确认无误后，点击高亮的「保存」。保存后会回到首页，继续生成计划。",
+        body = "确认无误后，点击高亮的「保存」。保存后会回到首页，我们在那里继续生成并打印计划。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.FORM_SAVE,
     ),
@@ -154,7 +164,7 @@ internal enum class DemoTourStop(
         body = "演示打印稿已经放进取景框，点击下方快门按钮，拍摄并识别这张打印稿。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.SCAN_SHEET,
-        tip = "真实使用时，可在此页面逐页拍摄并识别多张打印稿。",
+        tip = "真实使用时，可在此页面逐页拍摄并识别多张打印稿。务必将整张打印稿完整拍入，包括四角的标识！",
     ),
     SCAN_CONFIRM(
         stage = DemoTourStage.SCAN,
@@ -166,10 +176,32 @@ internal enum class DemoTourStop(
     CONFIRM(
         stage = DemoTourStage.CONFIRM,
         title = "第 5 步 · 确认结果",
-        body = "逐行校对复习反馈与笔记识别结果是否正确，完成后点击“确认”按钮；全部完成后，点击界面右下角的「完成」按钮，结束确认过程。",
+        body = "逐行校对复习反馈与笔记识别结果是否正确，完成后点击“确认”按钮；全部完成后，点击界面右下角的「完成」按钮，系统保存后会自动回到主页。",
         mode = DemoStopMode.FINISH,
         target = DemoTarget.CONFIRM_CONTENT,
-        completedBody = "一次完整的复习流程就是这样，在拾知的陪伴下开始你的高效学习之旅吧！",
+    ),
+    HOME_DRAWER(
+        stage = DemoTourStage.FEATURES,
+        title = "第 6 步 · 认识主页左侧抽屉",
+        body = "最后我们来认识一下主页左侧的抽屉栏！点击左上角的菜单按钮打开左侧抽屉，复习进度查看、每日复习时长设置、数据备份与恢复等功能都收在这里。",
+        mode = DemoStopMode.WAIT_TAP,
+        target = DemoTarget.HOME_MENU,
+    ),
+    DRAWER_MENU(
+        stage = DemoTourStage.FEATURES,
+        title = "抽屉里的常用入口",
+        body = "点击“复习进度”查看每道题的到期时间与掌握度；点击“每日复习时长”来设置每天的复习时间；导入 / 导出数据库用于备份与换机；点击“使用引导”可随时重看演示。",
+        mode = DemoStopMode.NEXT,
+        target = DemoTarget.DRAWER_PANEL,
+        tip = "其中最关键的是「每日复习时长」，它决定打印计划中每天排多少题，建议按自己的节奏设置。",
+    ),
+    DRAWER_DAILY_MINUTES(
+        stage = DemoTourStage.FEATURES,
+        title = "使用引导结束",
+        body = "一次完整的复习流程就是这样，点击「开始使用」完成引导。",
+        mode = DemoStopMode.FINISH,
+        target = DemoTarget.DRAWER_DAILY_MINUTES,
+        tip = "别忘了稍后按照自己的节奏设置「每日复习时长」哦！", 
     ),
     ;
 

@@ -446,8 +446,9 @@ fun AppRoot(
     // 不展示「演示结束」页，也不弹清理 Toast；还原完成后直接回到空首页。
     val restoreDemoData: () -> Unit = {
         demoTourState = DemoTourState.Restoring
-        // 先回首页，释放扫描页、打印页、确认页与录入抽屉的临时状态。
+        // 先回首页，释放扫描页、打印页、确认页、录入抽屉与左侧抽屉的临时状态。
         closeEntryDrawer()
+        homeDrawerOpen = false
         navigator.resetTo(AppRoute.Home)
         demoScope.launch {
             when (val result = demoStore.restore()) {
@@ -684,6 +685,14 @@ fun AppRoot(
                                     Box(
                                         modifier = Modifier
                                             .size(48.dp)
+                                            .onGloballyPositioned {
+                                                if (demoTourActive) {
+                                                    reportDemoTarget(
+                                                        DemoTarget.HOME_MENU,
+                                                        it.boundsInRoot(),
+                                                    )
+                                                }
+                                            }
                                             .clickable(
                                                 interactionSource = remember {
                                                     MutableInteractionSource()
@@ -692,6 +701,9 @@ fun AppRoot(
                                             ) {
                                                 homeEditing = false
                                                 homeDrawerOpen = true
+                                                if (demoStop == DemoTourStop.HOME_DRAWER) {
+                                                    setDemoStop(DemoTourStop.DRAWER_MENU)
+                                                }
                                             },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -999,9 +1011,12 @@ fun AppRoot(
                             ConfirmScreen(
                                 viewModel = viewModel,
                                 onConfirmed = {
-                                    // 演示与正常流程一致：提交后立即退回首页；演示说明条保持
-                                    // 完成态并让「开始使用」可用，用户点击后才还原数据库。
-                                    if (demoTourActive) demoConfirmSubmitted = true
+                                    // 演示与正常流程一致：提交后立即退回首页，接着引导用户
+                                    // 认识左侧抽屉里的常用入口；点击最后的「开始使用」才还原数据库。
+                                    if (demoTourActive) {
+                                        demoConfirmSubmitted = true
+                                        setDemoStop(DemoTourStop.HOME_DRAWER)
+                                    }
                                     showConfirmCompleteToast(printContext)
                                     navigator.resetTo(AppRoute.Home)
                                 },
@@ -1050,6 +1065,17 @@ fun AppRoot(
                 onAbout = {
                     homeDrawerOpen = false
                     navigator.push(AppRoute.About)
+                },
+                // 演示收尾介绍抽屉时锁定入口，避免中途跳走或误改每日复习时长；
+                // 同时把面板与「每日复习时长」条目的位置交给蒙层高亮。
+                locked = demoTourActive &&
+                    (demoStop == DemoTourStop.DRAWER_MENU ||
+                        demoStop == DemoTourStop.DRAWER_DAILY_MINUTES),
+                onPanelBounds = {
+                    if (demoTourActive) reportDemoTarget(DemoTarget.DRAWER_PANEL, it)
+                },
+                onDailyMinutesBounds = {
+                    if (demoTourActive) reportDemoTarget(DemoTarget.DRAWER_DAILY_MINUTES, it)
                 },
             )
 

@@ -55,7 +55,7 @@ class DemoBankAssetTest {
     }
 
     @Test
-    fun `demo stops follow the five review stages in order`() {
+    fun `demo stops follow the review stages then introduce the home drawer`() {
         val stops = generateSequence(DemoTourStop.WELCOME) { it.next() }.toList()
         assertEquals(
             listOf(
@@ -74,20 +74,27 @@ class DemoBankAssetTest {
                 DemoTourStop.SCAN_SHEET,
                 DemoTourStop.SCAN_CONFIRM,
                 DemoTourStop.CONFIRM,
+                DemoTourStop.HOME_DRAWER,
+                DemoTourStop.DRAWER_MENU,
+                DemoTourStop.DRAWER_DAILY_MINUTES,
             ),
             stops,
         )
-        assertNull(DemoTourStop.CONFIRM.next())
+        assertNull(DemoTourStop.DRAWER_DAILY_MINUTES.next())
+        assertEquals(DemoTourStop.HOME_DRAWER, DemoTourStop.CONFIRM.next())
         assertEquals(DemoTourStop.HOME_RECORD, DemoTourStop.WELCOME.next())
         assertEquals("欢迎使用拾知！", DemoTourStop.WELCOME.title)
         assertEquals(
-            listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 4, 4, 5),
+            listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 4, 4, 5, 6, 6, 6),
             stops.map { it.stage.number },
         )
-        assertEquals("第 1 / 5 步", DemoTourStop.FORM_NUMBER.stage.progressLabel)
-        assertEquals("第 5 / 5 步", DemoTourStop.CONFIRM.stage.progressLabel)
-        // 第五步只有提交确认后才显示「开始使用」。
+        assertEquals("第 1 / 6 步", DemoTourStop.FORM_NUMBER.stage.progressLabel)
+        assertEquals("第 5 / 6 步", DemoTourStop.CONFIRM.stage.progressLabel)
+        assertEquals("第 6 / 6 步", DemoTourStop.HOME_DRAWER.stage.progressLabel)
+        // 确认页仍在等待用户提交；最后的抽屉介绍才提供「开始使用」。
         assertEquals(DemoStopMode.FINISH, DemoTourStop.CONFIRM.mode)
+        assertEquals(DemoStopMode.FINISH, DemoTourStop.DRAWER_DAILY_MINUTES.mode)
+        assertEquals(DemoTarget.DRAWER_DAILY_MINUTES, DemoTourStop.DRAWER_DAILY_MINUTES.target)
     }
 
     /** validate 只读、不写库；任何 DAO 调用都说明校验路径被意外改坏。 */

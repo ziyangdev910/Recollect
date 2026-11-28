@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,9 +31,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,6 +62,12 @@ internal fun HomeDrawer(
     onExport: () -> Unit,
     onGuide: () -> Unit,
     onAbout: () -> Unit,
+    /** 首次演示收尾时锁定抽屉：只做展示，条目不可点击、点击暗层也不会收起。 */
+    locked: Boolean = false,
+    /** 首次演示收尾用：报告抽屉面板的屏幕坐标，供蒙层高亮。 */
+    onPanelBounds: (Rect) -> Unit = {},
+    /** 首次演示收尾用：报告「每日复习时长」条目的屏幕坐标，供蒙层高亮。 */
+    onDailyMinutesBounds: (Rect) -> Unit = {},
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -69,7 +79,9 @@ internal fun HomeDrawer(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.34f))
-                    .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+                    .pointerInput(locked) {
+                        detectTapGestures { if (!locked) onDismiss() }
+                    },
             )
         }
         AnimatedVisibility(
@@ -88,7 +100,8 @@ internal fun HomeDrawer(
                 modifier = Modifier
                     .fillMaxHeight()
                     // 收窄抽屉宽度；条目文字用 14sp，长标签以尾部次要文字呈现。
-                    .fillMaxWidth(0.74f),
+                    .fillMaxWidth(0.74f)
+                    .onGloballyPositioned { onPanelBounds(it.boundsInRoot()) },
                 shape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 20.dp,
@@ -96,6 +109,10 @@ internal fun HomeDrawer(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        // 抽屉是根级覆盖层，不经过 Scaffold 的内边距：部分设备状态栏透明
+                        // 不占位（Android 15+ 强制 edge-to-edge）时，内容会画到状态栏下面，
+                        // logo 与「拾知」会被系统图标遮住。这里主动避让状态栏。
+                        .statusBarsPadding()
                         .padding(vertical = 12.dp),
                 ) {
                     DrawerHeader(versionName = versionName)
@@ -106,12 +123,17 @@ internal fun HomeDrawer(
                         iconRes = R.drawable.ic_home_progress,
                         label = "复习进度",
                         onClick = onProgress,
+                        enabled = !locked,
                     )
                     DrawerMenuItem(
                         iconRes = R.drawable.ic_clock,
                         label = "每日复习时长",
                         trailingText = "$dailyReviewMinutes 分钟",
                         onClick = onDailyMinutes,
+                        modifier = Modifier.onGloballyPositioned {
+                            onDailyMinutesBounds(it.boundsInRoot())
+                        },
+                        enabled = !locked,
                     )
                     DrawerDivider()
                     // 沿用仓库 2026-11-22 的约定：导入显示下载图形、导出显示上传图形。
@@ -119,22 +141,26 @@ internal fun HomeDrawer(
                         iconRes = R.drawable.ic_export,
                         label = "导入数据库",
                         onClick = onImport,
+                        enabled = !locked,
                     )
                     DrawerMenuItem(
                         iconRes = R.drawable.ic_import,
                         label = "导出数据库",
                         onClick = onExport,
+                        enabled = !locked,
                     )
                     DrawerDivider()
                     DrawerMenuItem(
                         iconRes = R.drawable.ic_guide,
                         label = "使用引导",
                         onClick = onGuide,
+                        enabled = !locked,
                     )
                     DrawerMenuItem(
                         iconRes = R.drawable.ic_info,
                         label = "关于",
                         onClick = onAbout,
+                        enabled = !locked,
                     )
                     Spacer(modifier = Modifier.weight(1f))
                 }
@@ -200,12 +226,14 @@ private fun DrawerMenuItem(
     label: String,
     onClick: () -> Unit,
     trailingText: String? = null,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
