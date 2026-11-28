@@ -256,7 +256,7 @@ class ScanViewModelTest {
     }
 
     @Test
-    fun `manual success closes the dialog and opens the session`() = runBlocking {
+    fun `manual success keeps the form open and clears the question number`() = runBlocking {
         manualOutcome = ScanManualOutcome.Stored(
             sessionId = "s-1",
             pageId = PAGE_ID,
@@ -275,10 +275,50 @@ class ScanViewModelTest {
 
         viewModel.submitManualInput()
 
-        assertNull(viewModel.state.manual)
+        val manual = requireNotNull(viewModel.state.manual)
+        assertEquals("k7m2q9-01", manual.pageId)
+        assertEquals("", manual.questionNumber)
+        assertFalse(manual.busy)
+        assertNull(manual.error)
         assertEquals(PAGE_ID, requireNotNull(viewModel.state.session).pages.single().pageId)
         assertEquals("k7m2q9-01" to "T-1", lastManualInput)
-        assertTrue(viewModel.state.message!!.contains("确认页逐行标记"))
+        assertEquals("已补录 $PAGE_ID 的 1 道题", viewModel.state.message)
+    }
+
+    @Test
+    fun `manual entries for the same page accumulate while the form stays open`() = runBlocking {
+        repository.active = ScanSessionSnapshot("s-1", PLAN_ID, ScanSessionStatus.READY, false)
+        repository.rows = listOf(row(PAGE_ID, PAGE_DATE), row(PAGE_ID, PAGE_DATE))
+        viewModel.startManualInput()
+        viewModel.updateManualPageId(PAGE_ID)
+
+        fun stored(questionId: String) = ScanManualOutcome.Stored(
+            sessionId = "s-1",
+            pageId = PAGE_ID,
+            questionId = questionId,
+            rowCount = 1,
+            lateBatch = false,
+            pageIsFuture = false,
+            pageDate = PAGE_DATE,
+            replacedPage = false,
+        )
+
+        manualOutcome = stored("q1")
+        viewModel.updateManualQuestionNumber("T-1")
+        viewModel.submitManualInput()
+        manualOutcome = stored("q2")
+        viewModel.updateManualQuestionNumber("T-2")
+        viewModel.submitManualInput()
+
+        assertEquals("已补录 $PAGE_ID 的 2 道题", viewModel.state.message)
+        assertEquals("", requireNotNull(viewModel.state.manual).questionNumber)
+
+        // 同一题重复补录只更新原行，不重复计数。
+        manualOutcome = stored("q1")
+        viewModel.updateManualQuestionNumber("T-1")
+        viewModel.submitManualInput()
+
+        assertEquals("已补录 $PAGE_ID 的 2 道题", viewModel.state.message)
     }
 
     @Test

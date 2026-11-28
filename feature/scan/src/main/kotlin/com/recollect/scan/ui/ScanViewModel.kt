@@ -111,6 +111,14 @@ class ScanViewModel(
     private val previewLocations = mutableMapOf<String, String>()
 
     /**
+     * pageId → 本次扫描会话中通过手动补录写入的题目 id。
+     *
+     * 手动补录表单提交成功后不关闭，用户可以继续补录同一页的其他题；
+     * 提示条用去重后的题目数展示「已补录该页 N 道题」。同一题重复补录只算一题。
+     */
+    private val manualQuestionIdsByPage = mutableMapOf<String, MutableSet<String>>()
+
+    /**
      * 进入扫描页或从确认页返回后恢复未提交会话（app.md「全局错误与恢复」）。
      *
      * 从首页进入时先调用 [startNewScan] 丢弃旧会话；从确认页返回时不调用，保留原扫描状态。
@@ -131,6 +139,7 @@ class ScanViewModel(
         }
         scannedOrder.clear()
         previewLocations.clear()
+        manualQuestionIdsByPage.clear()
         state = ScanUiState(loading = false)
         runCatching { repository.discardActiveSession() }
     }
@@ -143,6 +152,7 @@ class ScanViewModel(
         previewLocations.remove(pageId)?.let { location ->
             runCatching { deletePreview(location) }
         }
+        manualQuestionIdsByPage.remove(pageId)
         state = state.copy(session = runCatching { loadSession() }.getOrNull())
     }
 
@@ -215,6 +225,11 @@ class ScanViewModel(
                 // 手动补录没有原图，缩略图用纸页占位；已有的缩略图不被覆盖。
                 rememberScannedPage(outcome.pageId, previewLocation = null)
                 val session = runCatching { loadSession() }.getOrNull() ?: state.session
+                // 表单保持打开、题号清空，用户可继续补录同一页的其他题。
+                val questionCount = manualQuestionIdsByPage
+                    .getOrPut(outcome.pageId) { mutableSetOf() }
+                    .also { it += outcome.questionId }
+                    .size
                 val notices = buildList {
                     if (outcome.replacedPage) add("该页此前已扫描，本次结果已更新。")
                     if (outcome.lateBatch) add("已超过计划结束日 7 天，按晚复习记录。")
@@ -222,12 +237,15 @@ class ScanViewModel(
                         add("该页计划日为 ${outcome.pageDate}，晚于今天，确认页只能标记「本次未复习」。")
                     }
                 }
-                val suffix = if (notices.isEmpty()) "" else " " + notices.joinToString("")
+                val suffix = if (notices.isEmpty()) "" else "。" + notices.joinToString("")
                 state = state.copy(
-                    manual = null,
+                    manual = manual.copy(
+                        busy = false,
+                        questionNumber = "",
+                        error = null,
+                    ),
                     session = session,
-                    message = "已补录 ${outcome.pageId} 的 1 道题，共 ${outcome.rowCount} 行；" +
-                        "识别结果为空，请在确认页逐行标记。$suffix",
+                    message = "已补录 ${outcome.pageId} 的 $questionCount 道题$suffix",
                     messageIsError = false,
                 )
             }
@@ -256,6 +274,8 @@ class ScanViewModel(
             }
 
             is ScanPageOutcome.Stored -> {
+                // 图像识别已覆盖该页，手动补录计数从下一次补录重新累计。
+                manualQuestionIdsByPage.remove(outcome.pageId)
                 // 重复扫描同一页会生成新缩略图，旧文件随之清理。
                 val previousPreview = previewLocations[outcome.pageId]
                 rememberScannedPage(outcome.pageId, previewLocation)
@@ -333,6 +353,8 @@ class ScanViewModel(
                 "二维码内容校验失败，请重拍，或手动输入页面 ID + 题号。"
             ScanErrorCode.OWNERSHIP_MISMATCH ->
                 "该页不属于当前计划或题目归属不一致，请核对打印稿，必要时重新打印。"
+            ScanErrorCode.KNOWLEDGE_MISMATCH ->
+                "该页题目的知识点关联已修改，回读结果无法匹配；请重新生成并打印计划后再回读。"
         }
         val manualAllowed = code in setOf(
             ScanErrorCode.QR_NOT_FOUND,

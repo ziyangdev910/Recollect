@@ -307,7 +307,11 @@ class AppContainer(context: Context) {
     private val scanNoteOcr: NoteOcr by lazy { MlKitNoteOcr() }
 
     private val scanPageUseCase by lazy {
-        ScanPageUseCase(repository = scanSessionRepository, clock = clock)
+        ScanPageUseCase(
+            repository = scanSessionRepository,
+            clock = clock,
+            questionLookup = questionLookupRepository,
+        )
     }
 
     private val scanManualEntryUseCase by lazy {

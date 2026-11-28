@@ -237,6 +237,9 @@ private fun QuestionDrawerForm(
     var selectionLimitReached by remember(content) { mutableStateOf(false) }
     var showSourceManager by remember { mutableStateOf(false) }
     var showKnowledgeManager by remember { mutableStateOf(false) }
+    // 编辑已打印过的题目且本次修改了知识点关联时，保存后再用紧凑弹窗提醒重新生成计划。
+    var showPlanNotice by remember(content) { mutableStateOf(false) }
+    var pendingSavedNotebook by remember(content) { mutableStateOf<QuestionSavedNotebook?>(null) }
 
     val hasSource = selectedSourceId != null || legacySourceName.isNotBlank()
     val currentPageCode = pageCodeText.toIntOrNull() ?: 0
@@ -254,6 +257,18 @@ private fun QuestionDrawerForm(
     val selectedKnowledge = knowledgeTags
         .filter { it.id in selectedIds }
         .sortedBy { it.number }
+    // 仅在编辑既有题目、且知识点关联确实发生变化时提示旧打印计划失效。
+    val knowledgeAssociationChanged =
+        selectedIds.toSet() != content.selectedKnowledgePointIds.toSet()
+    val showReprintWarning = content.printed &&
+        content.questionId != null &&
+        knowledgeAssociationChanged
+    fun finishPendingSave() {
+        showPlanNotice = false
+        val savedNotebook = pendingSavedNotebook
+        pendingSavedNotebook = null
+        onSaved(savedNotebook)
+    }
     val filteredKnowledgeTags = knowledgeTags.filter {
         selectedSubjectId == null || it.categoryId == selectedSubjectId
     }
@@ -353,9 +368,9 @@ private fun QuestionDrawerForm(
                     .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (content.printed) {
+                if (showReprintWarning) {
                     Text(
-                        text = "该题已打印过旧计划，修改关联后请重新生成计划并打印。",
+                        text = "该题已修改知识点关联，保存修改后请重新生成并打印计划。",
                         color = colors.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -387,7 +402,7 @@ private fun QuestionDrawerForm(
                     verticalAlignment = Alignment.Top,
                 ) {
                     SelectorRow(
-                        label = "科目",
+                        label = "选择科目",
                         value = selectedSubject?.name ?: "未选择",
                         stacked = true,
                         container = selectedSubject?.let {
@@ -421,7 +436,7 @@ private fun QuestionDrawerForm(
                             },
                     ) {
                         SelectorRow(
-                            label = "来源",
+                            label = "选择来源",
                             // 未选来源时题目按试卷口径展示，字段本身也明确提示这一点。
                             value = selectedSourceDisplayName.ifBlank { "未选择（来自试卷）" },
                             stacked = true,
@@ -435,7 +450,7 @@ private fun QuestionDrawerForm(
                             },
                             action = {
                                 CompactManageButton(
-                                    label = "管理来源",
+                                    label = "管理来源...",
                                     onClick = { showSourceManager = true },
                                 )
                             },
@@ -607,7 +622,7 @@ private fun QuestionDrawerForm(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SelectorRow(
-                        label = "知识点",
+                        label = "选择知识点",
                         value = if (selectedKnowledge.isEmpty()) "未选择" else "",
                         expanded = expandedSection == DrawerSection.KNOWLEDGE,
                         onClick = {
@@ -619,7 +634,7 @@ private fun QuestionDrawerForm(
                         },
                         action = {
                             CompactManageButton(
-                                label = "管理知识点",
+                                label = "管理知识点...",
                                 onClick = { showKnowledgeManager = true },
                             )
                         },
@@ -721,6 +736,13 @@ private fun QuestionDrawerForm(
                 },
             onCancel = onDismiss,
             onSave = {
+                val knowledgeChangedBeforeSave = knowledgeAssociationChanged
+                val savedNotebook = resolveSavedNotebook(
+                    selectedSubjectId = selectedSubjectId,
+                    selectedKnowledgePointIds = selectedIds.toList(),
+                    knowledgeTags = knowledgeTags,
+                    knowledgeCategories = knowledgeCategories,
+                )
                 scope.launch {
                     val saved = viewModel.save(
                         questionNumber = questionNumber,
@@ -729,19 +751,37 @@ private fun QuestionDrawerForm(
                         knowledgePointIds = selectedIds.toList(),
                         estimatedReviewMinutes = minutesValue ?: EntryDraft.DEFAULT_REVIEW_MINUTES,
                     )
-                    if (saved) {
-                        onSaved(
-                            resolveSavedNotebook(
-                                selectedSubjectId = selectedSubjectId,
-                                selectedKnowledgePointIds = selectedIds.toList(),
-                                knowledgeTags = knowledgeTags,
-                                knowledgeCategories = knowledgeCategories,
-                            ),
-                        )
+                    if (!saved) return@launch
+                    if (content.printed &&
+                        content.questionId != null &&
+                        knowledgeChangedBeforeSave
+                    ) {
+                        // 保留抽屉上下文，用户确认提醒后再完成保存后的收起与列表刷新。
+                        pendingSavedNotebook = savedNotebook
+                        showPlanNotice = true
+                    } else {
+                        onSaved(savedNotebook)
                     }
                 }
             },
         )
+    }
+
+    if (showPlanNotice) {
+        // 紧凑提醒：保存成功后先告知旧打印计划失效，确认后再收起抽屉并刷新列表。
+        RecollectDialog(
+            title = "知识点关联已修改",
+            onDismissRequest = { finishPendingSave() },
+            actions = {
+                RecollectDialogAction(text = "知道了", onClick = { finishPendingSave() })
+            },
+        ) {
+            Text(
+                text = "该题已修改知识点关联，请重新生成并打印计划。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
     }
 
     if (showSourceManager) {

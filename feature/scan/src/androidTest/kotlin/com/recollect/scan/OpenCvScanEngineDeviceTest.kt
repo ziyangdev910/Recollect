@@ -10,6 +10,7 @@ import android.test.AndroidTestCase
 import com.recollect.data.room.repository.PendingFeedbackInput
 import com.recollect.data.room.repository.PendingFeedbackRow
 import com.recollect.data.room.repository.PlanPageFacts
+import com.recollect.data.room.repository.QuestionLookupRepository
 import com.recollect.data.room.repository.ScanSessionRepository
 import com.recollect.data.room.repository.ScanSessionSnapshot
 import com.recollect.model.KnowledgeRow
@@ -177,7 +178,20 @@ class OpenCvScanEngineDeviceTest : AndroidTestCase() {
             assertTrue("空白书写区不应识别出文字，实际：$ocr", ocr.values.all { it.isBlank() })
 
             val repo = InMemoryScanRepository(facts)
-            val useCase = ScanPageUseCase(repo, Clock.systemUTC(), template)
+            val questionLookup = object : QuestionLookupRepository {
+                override suspend fun linkedKnowledgePointIds(questionId: String): Set<String>? =
+                    facts.knowledgeRows
+                        .firstOrNull { it.questionId == questionId }
+                        ?.rows
+                        ?.map { it.knowledgePointId }
+                        ?.toSet()
+            }
+            val useCase = ScanPageUseCase(
+                repository = repo,
+                clock = Clock.systemUTC(),
+                template = template,
+                questionLookup = questionLookup,
+            )
             val outcome = awaitSuspend {
                 useCase.scan(
                     planId = PLAN_ID,

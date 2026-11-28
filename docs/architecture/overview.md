@@ -105,6 +105,7 @@ flowchart TD
 
 > `ReviewFeedback` 只在“确认”阶段写一次，之后不被调度读取；调度只读 KnowledgePoint/Question 的状态字段。
 > 无 `knowledgeRows` 快照的旧打印稿不可回读：不创建 `PendingFeedback`、不进入确认页，提示重新生成计划并重印；不得按当前关联重算（C-072 方案 A）。
+> 2026-11-29 起，`ScanPageUseCase` 在写 `PendingFeedback` 前用题目当前关联复核快照行：快照知识点集合与当前关联不一致（新增或移除，含题目不存在）即按 `KNOWLEDGE_MISMATCH` 拒绝本页、不进入确认页，并提示重新生成并打印计划。
 
 ## 4. 同一概念的多形态表
 

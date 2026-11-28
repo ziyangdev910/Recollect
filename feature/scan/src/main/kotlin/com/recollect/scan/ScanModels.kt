@@ -49,6 +49,8 @@ enum class ScanErrorCode {
     QR_MULTIPLE,
     QR_INVALID,
     OWNERSHIP_MISMATCH,
+    /** 打印稿快照的知识点集合与题目当前关联不一致（编辑过知识点关联的旧稿）。 */
+    KNOWLEDGE_MISMATCH,
 }
 
 class ScanException(

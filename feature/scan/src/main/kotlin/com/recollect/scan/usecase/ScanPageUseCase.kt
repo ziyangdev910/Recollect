@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import com.recollect.data.room.entity.DetectionStatus as EntityDetectionStatus
 import com.recollect.data.room.repository.PendingFeedbackInput
 import com.recollect.data.room.repository.PlanPageFacts
+import com.recollect.data.room.repository.QuestionLookupRepository
 import com.recollect.data.room.repository.ScanSessionRepository
 import com.recollect.pagination.ScanItemGeometry
 import com.recollect.pagination.TemplateGeometry
@@ -33,6 +34,11 @@ class ScanPageUseCase(
     private val repository: ScanSessionRepository,
     private val clock: Clock,
     private val template: TemplateGeometry = TemplateGeometry.a4Print(),
+    /**
+     * 读取题目当前关联的知识点。打印稿行快照在编辑题目后可能与当前关联不一致，
+     * 这里在写库前复核，避免把无法匹配的知识点带进确认页（2026-11-29 用户要求）。
+     */
+    private val questionLookup: QuestionLookupRepository,
 ) {
 
     /**
@@ -134,6 +140,11 @@ class ScanPageUseCase(
             return ScanPageOutcome.Rejected(e.code)
         }
 
+        // 旧打印稿可能来自编辑前的知识点关联；无法匹配时拒绝进入确认页并提示重新打印。
+        if (hasKnowledgeMismatch(facts)) {
+            return ScanPageOutcome.Rejected(ScanErrorCode.KNOWLEDGE_MISMATCH)
+        }
+
         val inputs = buildInputs(blocks, facts, bound, omrRows, ocr)
             ?: return ScanPageOutcome.Rejected(ScanErrorCode.OWNERSHIP_MISMATCH)
 
@@ -164,6 +175,19 @@ class ScanPageUseCase(
         val ids = qrs.mapNotNull { it.pageId }.distinct()
         return ids.singleOrNull()
     }
+
+    /**
+     * 打印快照的知识点集合与题目当前关联不一致时视为无法匹配。
+     *
+     * 新增或移除关联都会让旧稿失效，必须在确认页出现前拦截并提示重新生成打印计划；
+     * 题目不存在也按不匹配处理：此时无法确认快照归属。
+     */
+    private suspend fun hasKnowledgeMismatch(facts: PlanPageFacts): Boolean =
+        facts.knowledgeRows.any { snapshot ->
+            val currentIds = questionLookup.linkedKnowledgePointIds(snapshot.questionId)
+                ?: return@any true
+            snapshot.rows.map { it.knowledgePointId }.toSet() != currentIds
+        }
 
     private fun blocksOf(facts: PlanPageFacts): List<ItemBlockGeometry>? {
         if (facts.items.isEmpty()) return null

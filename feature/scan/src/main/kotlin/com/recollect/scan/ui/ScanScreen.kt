@@ -827,7 +827,7 @@ private fun ManualEntryCard(
                 value = manual.pageId,
                 onValueChange = onPageIdInput(onPageIdChange),
                 label = { Text("页面 ID") },
-                placeholder = { Text("例如 K7M2Q9-01") },
+                placeholder = { Text("即二维码下方的小字") },
                 singleLine = true,
                 enabled = !manual.busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -836,7 +836,7 @@ private fun ManualEntryCard(
                 value = manual.questionNumber,
                 onValueChange = onQuestionNumberChange,
                 label = { Text("题号") },
-                placeholder = { Text("例如 T-1") },
+                placeholder = { Text("即【】符号包裹的数字") },
                 singleLine = true,
                 enabled = !manual.busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -849,7 +849,7 @@ private fun ManualEntryCard(
                     Text(if (manual.busy) "提交中…" else "提交")
                 }
                 OutlinedButton(onClick = onCancel, enabled = !manual.busy) {
-                    Text("取消")
+                    Text("关闭")
                 }
             }
         }

@@ -5,6 +5,7 @@ import com.recollect.data.room.entity.ScanSessionStatus
 import com.recollect.data.room.repository.PendingFeedbackInput
 import com.recollect.data.room.repository.PendingFeedbackRow
 import com.recollect.data.room.repository.PlanPageFacts
+import com.recollect.data.room.repository.QuestionLookupRepository
 import com.recollect.data.room.repository.ScanSessionRepository
 import com.recollect.data.room.repository.ScanSessionSnapshot
 import com.recollect.model.KnowledgeRow
@@ -36,9 +37,11 @@ import kotlin.coroutines.startCoroutine
 class ScanPageUseCaseTest {
 
     private val repository = FakeRepository()
+    private val questionLookup = FakeQuestionLookup()
     private val useCase = ScanPageUseCase(
         repository = repository,
         clock = Clock.fixed(Instant.parse("2026-11-18T08:00:00Z"), ZoneOffset.UTC),
+        questionLookup = questionLookup,
     )
 
     @Test
@@ -166,6 +169,47 @@ class ScanPageUseCaseTest {
     }
 
     @Test
+    fun `rejects when a printed knowledge point is no longer linked to the question`() {
+        repository.facts = facts()
+        questionLookup.linked = mapOf("q1" to setOf("kp-1"))
+
+        val outcome = runBlocking {
+            useCase.store(PLAN_ID, listOf(qr("q1")), omrRows(), emptyMap())
+        }
+
+        assertEquals(ScanPageOutcome.Rejected(ScanErrorCode.KNOWLEDGE_MISMATCH), outcome)
+        assertNull(repository.appended)
+        assertEquals(0, repository.sessionsStarted)
+    }
+
+    @Test
+    fun `rejects when the question gained a knowledge point after printing`() {
+        repository.facts = facts()
+        questionLookup.linked = mapOf("q1" to setOf("kp-1", "kp-2", "kp-3"))
+
+        val outcome = runBlocking {
+            useCase.store(PLAN_ID, listOf(qr("q1")), omrRows(), emptyMap())
+        }
+
+        assertEquals(ScanPageOutcome.Rejected(ScanErrorCode.KNOWLEDGE_MISMATCH), outcome)
+        assertNull(repository.appended)
+        assertEquals(0, repository.sessionsStarted)
+    }
+
+    @Test
+    fun `rejects when the question no longer exists`() {
+        repository.facts = facts()
+        questionLookup.linked = emptyMap()
+
+        val outcome = runBlocking {
+            useCase.store(PLAN_ID, listOf(qr("q1")), omrRows(), emptyMap())
+        }
+
+        assertEquals(ScanPageOutcome.Rejected(ScanErrorCode.KNOWLEDGE_MISMATCH), outcome)
+        assertNull(repository.appended)
+    }
+
+    @Test
     fun `rejects a qr that belongs to another page`() {
         repository.facts = facts()
 
@@ -231,6 +275,14 @@ class ScanPageUseCaseTest {
         })
         check(latch.await(5, TimeUnit.SECONDS)) { "用例超时" }
         return result!!.getOrThrow()
+    }
+
+    private class FakeQuestionLookup : QuestionLookupRepository {
+        /** 题目当前关联的知识点；`null` 表示题目不存在。 */
+        var linked: Map<String, Set<String>> = mapOf("q1" to setOf("kp-1", "kp-2"))
+
+        override suspend fun linkedKnowledgePointIds(questionId: String): Set<String>? =
+            linked[questionId]
     }
 
     private class FakeRepository : ScanSessionRepository {
