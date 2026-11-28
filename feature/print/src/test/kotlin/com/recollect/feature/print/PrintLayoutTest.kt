@@ -441,6 +441,50 @@ class PrintLayoutTest {
         }
     }
 
+    @Test
+    fun `题目标题带学科：有来源为学科+来源，无来源为第X份学科试卷`() {
+        val day = LocalDate.of(2026, 11, 16)
+        val questions = listOf(
+            RenderableQuestion(
+                questionId = "q1",
+                questionNumber = "T-1",
+                knowledgeCount = 1,
+                knowledgeNames = listOf("全效"),
+                knowledgeLineCount = 1,
+                attachmentCount = 0,
+                sourcePage = "3-全效",
+                subjectName = "英语",
+            ),
+            RenderableQuestion(
+                questionId = "q2",
+                questionNumber = "T-2",
+                knowledgeCount = 1,
+                knowledgeNames = listOf("全效"),
+                knowledgeLineCount = 1,
+                attachmentCount = 0,
+                sourcePage = "2",
+                subjectName = "英语",
+            ),
+        )
+        val pagination = DefaultPagePlanner().plan(
+            planId = "K7M2Q9",
+            dailyGroups = linkedMapOf(day to questions),
+            template = template,
+        ) as PaginationResult.Success
+
+        val layout = PrintLayoutBuilder.build(
+            planId = "K7M2Q9",
+            pages = pagination.pages,
+            questions = questions.associateBy { it.questionId },
+            noteTexts = emptyMap(),
+            template = template,
+        )
+
+        val items = layout.pages.single().items
+        assertEquals("英语全效 第3页 第T-1题", items[0].rightTop.pageLine.text)
+        assertEquals("第2份英语试卷 第T-2题", items[1].rightTop.pageLine.text)
+    }
+
     private fun PrintPageLayout.allTexts(): List<String> = buildList {
         dateHeading?.let { add(it.text) }
         headerCells.forEach { add(it.text) }

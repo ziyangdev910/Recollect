@@ -2,6 +2,7 @@ package com.recollect.data.room.repository
 
 import com.recollect.data.room.entity.KnowledgeCategory
 import com.recollect.data.room.entity.KnowledgePoint
+import com.recollect.data.room.entity.SourceTag
 import com.recollect.model.Tier
 import java.time.Clock
 import java.time.Instant
@@ -24,12 +25,14 @@ class KnowledgeCategoryRepositoryTest {
         val stores = InMemoryStores()
         val categoryDao = FakeKnowledgeCategoryDao(stores)
         val knowledgePointDao = FakeKnowledgePointDao(stores)
+        val sourceTagDao = FakeSourceTagDao(stores)
     }
 
     private fun repository(fixture: Fixture) = RoomKnowledgeCategoryRepository(
         transactionRunner = RollbackTransactionRunner(fixture.stores),
         categoryDao = fixture.categoryDao,
         knowledgePointDao = fixture.knowledgePointDao,
+        sourceTagDao = fixture.sourceTagDao,
         clock = clock,
     )
 
@@ -142,6 +145,28 @@ class KnowledgeCategoryRepositoryTest {
             repository.delete("cat-math")
         }
         assertTrue(repository.categories().isNotEmpty(), "有知识点的分类不得删除")
+    }
+
+    @Test
+    fun `a category with source tags cannot be deleted`() = runBlocking {
+        val fixture = Fixture()
+        fixture.stores.knowledgeCategories["cat-math"] = KnowledgeCategory(
+            id = "cat-math",
+            name = "数学",
+            createdAt = clock.instant(),
+        )
+        fixture.stores.sourceTags["tag-1"] = SourceTag(
+            id = "tag-1",
+            name = "数学练习",
+            createdAt = clock.instant(),
+            categoryId = "cat-math",
+        )
+        val repository = repository(fixture)
+
+        assertFailsWith<KnowledgeCategoryInUseException> {
+            repository.delete("cat-math")
+        }
+        assertTrue(repository.categories().isNotEmpty(), "有题目来源的分类不得删除")
     }
 
     @Test

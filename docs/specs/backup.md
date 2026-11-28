@@ -66,6 +66,10 @@
 
 > 2026-11-28 回写：v17 的计划头 `plan` 新增 `dailyMinutes`（生成时的每日复习时长）；
 > 新备份写入该字段，旧备份缺少时为 0（未知），不影响导入。
+
+> 2026-11-28 回写：v18 的来源标签 `source_tag` 新增 `categoryId`（所属学科，复用知识点分类）；
+> 新备份写入该字段，旧备份缺少或指向不存在分类时导入端归入「语文」。
+
 >
 > 2026-11-22 回写：v8 的计划头 `plan` 与 v9 的来源标签库 `source_tag` 纳入导出，
 > 分别对应 `plans` 与 `sourceTags`；旧数组键名与字段名不变。单一笔记条目表在实现中
@@ -155,7 +159,7 @@ data class ImportReport(
   - `NoteAttachmentItem`（导出键 `noteAttachments`）
   - `KnowledgePointTombstone`
   - `KnowledgeNumberSequence`
-  - `SourceTag`（v9 来源标签库）
+  - `SourceTag`（v9 来源标签库；v18 起每行携带 `categoryId`，导入时校验学科存在，缺失归「语文」）
   - `AppSettings`（v12 应用设置，键 `appSettings`：每日复习时长）
   - `KnowledgeCategory`（v13 知识点分类，键 `knowledgeCategories`；`KnowledgePoint` 行携带 `categoryId`）
 - **不导出** `PendingFeedback` 与 `CoolingOverrideEvent`：前者是人工确认前的临时状态，未确认决策不得通过备份绕过 R-04（C-031 明确排除）；后者是一次性冷却覆盖操作，导入后重新触发即可（C-008 方案二）。

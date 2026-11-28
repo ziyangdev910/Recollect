@@ -242,9 +242,9 @@ private fun RunningOverlay(
                 DemoTarget.FORM_MINUTES,
                 -> 6.dp.toPx()
 
-                DemoTarget.HOME_RECORD -> 14.dp.toPx()
-                // 题库页的「预览计划」是大号 Extended FAB，使用主题 large 形状。
-                DemoTarget.ENTRY_PLAN -> 18.dp.toPx()
+                DemoTarget.HOME_RECORD,
+                DemoTarget.HOME_PLAN,
+                -> 14.dp.toPx()
                 // 科目选择行与录入页卡片一致使用 10dp 圆角。
                 DemoTarget.FORM_SUBJECT -> 10.dp.toPx()
                 // 来源与知识点使用与确认结果一致的直角边框。

@@ -68,7 +68,7 @@ class DemoBankAssetTest {
                 DemoTourStop.FORM_MINUTES,
                 DemoTourStop.FORM_KNOWLEDGE,
                 DemoTourStop.FORM_SAVE,
-                DemoTourStop.ENTRY_PLAN,
+                DemoTourStop.HOME_PLAN,
                 DemoTourStop.PLAN_PRINT,
                 DemoTourStop.HOME_SCAN,
                 DemoTourStop.SCAN_SHEET,

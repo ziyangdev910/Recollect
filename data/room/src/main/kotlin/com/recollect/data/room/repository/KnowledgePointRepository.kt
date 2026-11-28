@@ -1,5 +1,6 @@
 package com.recollect.data.room.repository
 
+import com.recollect.data.room.dao.KnowledgeCategoryDao
 import com.recollect.data.room.dao.KnowledgePointDao
 import com.recollect.data.room.dao.ReviewFeedbackDao
 import com.recollect.data.room.mapping.toKnowledgeState
@@ -25,18 +26,28 @@ data class KnowledgePointRef(
     val id: String,
     val number: Int,
     val name: String,
+    /** 所属分类/学科名称；用于题卡标题的「学科+来源」（2026-11-28 用户要求）。 */
+    val categoryName: String? = null,
 )
 
 class RoomKnowledgePointRepository(
     private val knowledgePointDao: KnowledgePointDao,
+    private val categoryDao: KnowledgeCategoryDao,
 ) : KnowledgePointRepository {
     override suspend fun states(): List<KnowledgeState> =
         knowledgePointDao.allOrderedByNumber().map { it.toKnowledgeState() }
 
-    override suspend fun catalog(): List<KnowledgePointRef> =
-        knowledgePointDao.allOrderedByNumber().map {
-            KnowledgePointRef(id = it.id, number = it.number, name = it.name)
+    override suspend fun catalog(): List<KnowledgePointRef> {
+        val categoryNames = categoryDao.all().associate { it.id to it.name }
+        return knowledgePointDao.allOrderedByNumber().map {
+            KnowledgePointRef(
+                id = it.id,
+                number = it.number,
+                name = it.name,
+                categoryName = categoryNames[it.categoryId],
+            )
         }
+    }
 }
 
 /**

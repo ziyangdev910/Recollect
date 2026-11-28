@@ -317,6 +317,8 @@ internal class FakeQuestionDao(private val stores: InMemoryStores) : QuestionDao
     override suspend fun active(): List<Question> =
         stores.questions.values.filterNot { it.archived }
 
+    override suspend fun all(): List<Question> = stores.questions.values.toList()
+
     // linkedMap 按插入顺序保存；sortedByDescending 是稳定排序，时间相同时保持插入顺序。
     override suspend fun activeOrderedByUpdatedAt(): List<Question> =
         stores.questions.values.filterNot { it.archived }.sortedByDescending { it.updatedAt }
@@ -381,6 +383,9 @@ internal class FakeSourceTagDao(private val stores: InMemoryStores) : SourceTagD
     override suspend fun delete(id: String) {
         stores.sourceTags.remove(id)
     }
+
+    override suspend fun countByCategory(categoryId: String): Int =
+        stores.sourceTags.values.count { it.categoryId == categoryId }
 }
 
 internal class FakeCoolingOverrideEventDao(private val stores: InMemoryStores) : CoolingOverrideEventDao {

@@ -30,7 +30,7 @@ internal enum class DemoTarget {
     FORM_MINUTES,
     FORM_KNOWLEDGE,
     FORM_SAVE,
-    ENTRY_PLAN,
+    HOME_PLAN,
     PLAN_PRINT,
     HOME_SCAN,
     SCAN_SHEET,
@@ -87,7 +87,7 @@ internal enum class DemoTourStop(
     FORM_SOURCE(
         stage = DemoTourStage.RECORD,
         title = "选择题目来源",
-        body = "选择来源，以便复习时找到题目在哪本书中或哪张试卷上。示例选择了教材《人教版九年级数学上册》。",
+        body = "选择来源，以便复习时找到题目在哪本书中或哪张试卷上。示例选择了《九年级上册作业本》。",
         mode = DemoStopMode.NEXT,
         target = DemoTarget.FORM_SOURCE,
     ),
@@ -122,16 +122,16 @@ internal enum class DemoTourStop(
     FORM_SAVE(
         stage = DemoTourStage.RECORD,
         title = "保存这道题",
-        body = "确认无误后，点击高亮的「保存」。保存后会回到该科目的题库。",
+        body = "确认无误后，点击高亮的「保存」。保存后会回到首页，继续生成计划。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.FORM_SAVE,
     ),
-    ENTRY_PLAN(
+    HOME_PLAN(
         stage = DemoTourStage.PLAN,
         title = "第 2 步 · 生成计划",
-        body = "点击此处或主页上的「打印」按钮，让拾知按知识点到期情况生成一份可打印的逐日计划。",
+        body = "点击底部的「打印计划」按钮，让拾知按知识点到期情况生成一份可打印的逐日计划。",
         mode = DemoStopMode.WAIT_TAP,
-        target = DemoTarget.ENTRY_PLAN,
+        target = DemoTarget.HOME_PLAN,
     ),
     PLAN_PRINT(
         stage = DemoTourStage.PRINT,

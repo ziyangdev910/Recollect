@@ -61,6 +61,9 @@ import com.recollect.data.room.migration.RecollectMigrations
  * v15 给知识点分类增加可选封面 `coverTone`/`coverIcon`，供首页错题本卡片与「添加分类」页使用
  * （2026-11-27 用户要求）；旧分类保持 null，由界面按名称自动派生封面。
  * v16 给知识点分类增加 `sortOrder`，支持首页长按拖动调整错题本顺序（2026-11-27 用户要求）。
+ * v17 给计划头增加 `dailyMinutes`（生成时的每日复习时长，2026-11-28 用户要求）。
+ * v18 给来源标签增加所属学科 `categoryId`（复用知识点分类，2026-11-28 用户要求）。
+ * v19 把来源名称唯一性改为「学科内唯一」，允许不同学科重名（2026-11-28 用户要求）。
  * 不允许 destructive migration。
  */
 @Database(
@@ -130,7 +133,7 @@ abstract class RecollectDatabase : RoomDatabase() {
 
     companion object {
         /** Room schema 版本；备份 JSON 的 `roomSchemaVersion` 直接取此值（backup.md）。 */
-        const val SCHEMA_VERSION = 17
+        const val SCHEMA_VERSION = 19
 
         const val DATABASE_NAME = "recollect.db"
 

@@ -66,6 +66,11 @@ data class EntrySummary(
     /** 关联标签 id，与 [knowledgeNames] 同序（按编号升序）；用于编辑回填。 */
     val knowledgePointIds: List<String> = emptyList(),
     /**
+     * 本题所属学科（第一个知识点所属分类的名称，按编号升序）；用于题卡标题
+     * 「学科+来源」与「第X份学科试卷」（2026-11-28 用户要求）。
+     */
+    val subjectName: String? = null,
+    /**
      * 本题关联知识点所属的分类 id（去重）；用于首页「知识点分类错题本」计数
      * 与题库页按知识分类分组（2026-11-27 用户要求）。
      */

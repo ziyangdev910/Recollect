@@ -26,4 +26,8 @@ interface SourceTagDao {
 
     @Query("DELETE FROM source_tag WHERE id = :id")
     suspend fun delete(id: String)
+
+    /** 引用某学科的来源数量：分类仍被来源引用时不可删除（schema v18）。 */
+    @Query("SELECT COUNT(*) FROM source_tag WHERE categoryId = :categoryId")
+    suspend fun countByCategory(categoryId: String): Int
 }

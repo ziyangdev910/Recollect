@@ -259,29 +259,35 @@ data class Plan(
 ```
 
 - 同一 `weekStart/weekEnd` 最多一份 GENERATED/PRINTED 计划；`activePlan` 只返回这类计划，显式重新生成后旧计划标记为 SUPERSEDED（C-097）。
-- `renderMeta` 保存题号、来源页、知识点名称与行数、附件数与附件文本，使进程重建后能按原布局重新打印同一计划；不依赖当前题库或当前附件。
+- `renderMeta` 保存题号、来源页、学科名（`subjectName`）、知识点名称与行数、附件数与附件文本，使进程重建后能按原布局重新打印同一计划；不依赖当前题库或当前附件。旧计划缺少 `subjectName` 时按空串兼容，打印标题退回不带学科的格式。
 - `deferred` 保存被推迟题目的 `questionId/题号/来源页码/原因` 快照，使重开计划仍能说明哪些题没有排入；旧计划为空数组。快照缺来源页码时，预览层可按当前题库兜底展示，但不得改写快照。
 - 迁移 v7→v8 只建表，不回填历史 `plan_page`；旧页仍可按 `pageId` 回读，但不再参与“当前计划”复用。v10→v11 为 `plan` 增加 `deferred TEXT NOT NULL DEFAULT '[]'`，旧计划迁移后为空数组、不显示推迟提示。v16→v17 为 `plan` 增加 `dailyMinutes INTEGER NOT NULL DEFAULT 0`，旧计划为 0（未知）；新计划写入生成时的每日复习时长，设置变更后进入打印页据此提示重新生成。
 - `plan_page` 保持页面快照与题块几何；计划头与页面在 `savePlan` 同一事务写入。
 
-### SourceTag（来源标签库，schema v9）
+### SourceTag（来源标签库，schema v9；学科分类 schema v18；学科内唯一 schema v19）
 
 ```kotlin
 @Entity(
     tableName = "source_tag",
-    indices = [Index(value = ["name"], unique = true)]
+    indices = [Index(value = ["categoryId", "name"], unique = true)]
 )
 data class SourceTag(
     @PrimaryKey val id: String,
     val name: String,
-    val createdAt: Instant
+    val createdAt: Instant,
+    @ColumnInfo(defaultValue = "'cat-chinese'")
+    val categoryId: String = KnowledgeCategoryDefaults.DEFAULT_CATEGORY_ID
 )
 ```
 
-- 名称唯一（忽略首尾空格）；录入页以单选标签填写题目来源，题目只保存名称。
-- 重命名在同一事务内更新 `question.sourcePage`（含归档题目），避免引用悬空。
-- 删除前校验未被未归档题目引用；归档题目的来源不阻止删除，历史文本保留。
+- 名称在同一学科内唯一（忽略首尾空格），不同学科允许同名（schema v19，2026-11-28 用户要求）；录入页以单选标签填写题目来源，题目只保存名称。
+- `categoryId` 为来源所属学科（复用 `knowledge_category`，schema v18，2026-11-28 用户要求）；新增/编辑来源必须在存在的学科中选择，题目只保存名称、不保存学科。
+- 重命名在同一事务内只更新同属该学科的题目引用（题目学科取编号最小的关联知识点分类，含归档题目），避免影响其他学科的同名来源；已被题目引用的来源不能直接改到其他学科。
+- 删除前校验该学科下未被未归档题目引用；归档题目的来源不阻止删除，历史文本保留。
+- 分类下仍有来源标签时不得删除该分类（与仍有知识点一致）。
 - 迁移 v8→v9 建表并与唯一索引，同时把已有 `question.sourcePage` 去重后种入标签库（空白不种入）。
+- 迁移 v17→v18 增加 `categoryId TEXT NOT NULL DEFAULT 'cat-chinese'`，既有来源全部归入「语文」（2026-11-28 用户要求）。
+- 迁移 v18→v19 删除全局 `name` 唯一索引，改为 `(categoryId, name)` 唯一索引，允许不同学科重名（2026-11-28 用户要求）。
 
 ### AppSettings（应用设置，schema v12）
 
@@ -410,6 +416,8 @@ data class KnowledgeNumberSequence(
 - schema v14：`question` 与 `knowledge_point` 增加 `updatedAt INTEGER NOT NULL DEFAULT 0`，迁移时回填为各自的 `createdAt`；仅用于题库与知识点列表的倒序展示，不参与调度、分页与打印布局（2026-11-24 用户要求）。
 - schema v15：`knowledge_category` 增加可空列 `coverTone INTEGER` 与 `coverIcon TEXT`；旧分类保持 null，由首页按分类名称自动派生封面（2026-11-27 用户要求）。
 - schema v16：`knowledge_category` 增加 `sortOrder INTEGER NOT NULL DEFAULT 0`；首页长按「调整顺序」后写回 0..N-1，`all()` 按 `sortOrder, createdAt, id` 排序，旧分类的 0 仍回退到创建顺序（2026-11-27 用户要求）。
+- schema v18：`source_tag` 增加 `categoryId TEXT NOT NULL DEFAULT 'cat-chinese'`；既有来源全部归入「语文」，之后可在「题目来源」页编辑改选学科；分类下仍有来源标签时不得删除分类（2026-11-28 用户要求）。
+- schema v19：删除 `source_tag.name` 全局唯一索引，改为 `(categoryId, name)` 唯一索引；不同学科允许同名来源（2026-11-28 用户要求）。
 - `plan_page` 增加 `knowledgeRows` 列：迁移时默认空数组 `[]`；旧稿没有快照时不得按当前关联 + `number` 升序重算，应视为「无快照」并在回读/确认时阻断，提示重新生成计划并按新稿打印，同时记录警告（C-072 方案 A）。
 - 导出 JSON 的范围以 `backup.md` 的白名单为准，不再表述为「全部实体」；`PendingFeedback`、`ScanSession` 与 `CoolingOverrideEvent` 不导出（C-031/C-040/C-008）。
 

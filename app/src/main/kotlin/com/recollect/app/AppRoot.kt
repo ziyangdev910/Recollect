@@ -417,7 +417,7 @@ fun AppRoot(
         QuestionEditPrefill(
             questionNumber = "12",
             sourcePageCode = 42,
-            sourcePageLabel = "人教版九年级数学上册",
+            sourcePageLabel = "九年级上册作业本",
             knowledgePointIds = listOf("demo-kp-01"),
             estimatedReviewMinutes = 6,
             // 演示的科目与知识点同属演示种子里的「数学」分类（seed.json: cat-math）。
@@ -811,7 +811,13 @@ fun AppRoot(
                                     ),
                                 )
                             },
-                            onCreatePlan = { openPlanPreview() },
+                            onCreatePlan = {
+                                // 首次演示：第 2 步等待用户在首页点击「打印计划」。
+                                if (demoStop == DemoTourStop.HOME_PLAN) {
+                                    setDemoStop(DemoTourStop.PLAN_PRINT)
+                                }
+                                openPlanPreview()
+                            },
                             onScan = {
                                 // 首次演示：从首页点「扫描回读」后继续第 4 步的扫描说明。
                                 if (demoStop == DemoTourStop.HOME_SCAN) {
@@ -828,6 +834,11 @@ fun AppRoot(
                             },
                             focusRecordButton = demoTourActive &&
                                 demoStop == DemoTourStop.HOME_RECORD,
+                            onPlanButtonBounds = {
+                                if (demoTourActive) reportDemoTarget(DemoTarget.HOME_PLAN, it)
+                            },
+                            focusPlanButton = demoTourActive &&
+                                demoStop == DemoTourStop.HOME_PLAN,
                             onScanButtonBounds = {
                                 if (demoTourActive) reportDemoTarget(DemoTarget.HOME_SCAN, it)
                             },
@@ -846,12 +857,6 @@ fun AppRoot(
                                 viewModel = entryViewModel,
                                 listState = entryListState,
                                 categoryId = route.categoryId,
-                                onCreatePlan = {
-                                    if (demoStop == DemoTourStop.ENTRY_PLAN) {
-                                        setDemoStop(DemoTourStop.PLAN_PRINT)
-                                    }
-                                    openPlanPreview()
-                                },
                                 onCreateQuestion = {
                                     // 从某个知识分类的错题本进入时，科目预填为当前分类。
                                     openEntryDrawer(
@@ -871,11 +876,6 @@ fun AppRoot(
                                         ),
                                     )
                                 },
-                                onPlanButtonBounds = {
-                                    if (demoTourActive) {
-                                        reportDemoTarget(DemoTarget.ENTRY_PLAN, it)
-                                    }
-                                },
                             )
                         }
 
@@ -892,7 +892,10 @@ fun AppRoot(
 
                         AppRoute.SourceTags -> {
                             val viewModel = remember(container, dataRevision) {
-                                SourceTagLibraryViewModel(container.sourceTagLibraryRepository)
+                                SourceTagLibraryViewModel(
+                                    repository = container.sourceTagLibraryRepository,
+                                    categoryRepository = container.knowledgeCategoryRepository,
+                                )
                             }
                             SourceTagLibraryScreen(viewModel)
                         }
@@ -1064,7 +1067,10 @@ fun AppRoot(
                 // 来源标签库与知识点标签库在抽屉内以全屏窗口打开：
                 // 不离开当前页，未保存的表单内容不会丢失。
                 val drawerSourceTagViewModel = remember(container) {
-                    SourceTagLibraryViewModel(container.sourceTagLibraryRepository)
+                    SourceTagLibraryViewModel(
+                        repository = container.sourceTagLibraryRepository,
+                        categoryRepository = container.knowledgeCategoryRepository,
+                    )
                 }
                 val drawerKnowledgePointViewModel = remember(container) {
                     KnowledgePointLibraryViewModel(
@@ -1154,9 +1160,14 @@ fun AppRoot(
                             },
                             onDismiss = closeEntryDrawer,
                             onSaved = { savedNotebook ->
-                                // 首次演示：保存后进入错题本页，聚焦「打印」。
-                                if (demoTourActive && demoStop == DemoTourStop.FORM_SAVE) {
-                                    setDemoStop(DemoTourStop.ENTRY_PLAN)
+                                // 首次演示：保存后回到首页，由用户点击底部「打印计划」继续第 2 步
+                                // （题库页已不再提供「打印」入口，2026-11-28 用户要求）。
+                                val demoContinues = demoTourActive &&
+                                    demoStop == DemoTourStop.FORM_SAVE
+                                if (demoContinues) {
+                                    setDemoStop(DemoTourStop.HOME_PLAN)
+                                    // 首页一直处于组合中、路由未变化不会自动重读，手动失效让题数立即更新。
+                                    homeRefreshKey++
                                 }
                                 // 两种入口都先提示保存成功（绿色对勾 +「保存成功」）。
                                 showSaveSuccessToast(printContext)
@@ -1165,18 +1176,22 @@ fun AppRoot(
                                 drawerScope.launch { entryViewModel.refreshIfNeeded() }
                                 closeEntryDrawer()
                                 if (request.fromHome) {
-                                    // 从首页进入：保存后进入该题所属科目的错题本；
-                                    // 无法解析科目时回退全部错题页。返回键回到首页。
-                                    navigator.push(
-                                        if (savedNotebook != null) {
-                                            AppRoute.Entry(
-                                                categoryId = savedNotebook.categoryId,
-                                                categoryName = savedNotebook.categoryName,
-                                            )
-                                        } else {
-                                            AppRoute.Entry()
-                                        },
-                                    )
+                                    if (demoContinues) {
+                                        navigator.resetTo(AppRoute.Home)
+                                    } else {
+                                        // 从首页进入：保存后进入该题所属科目的错题本；
+                                        // 无法解析科目时回退全部错题页。返回键回到首页。
+                                        navigator.push(
+                                            if (savedNotebook != null) {
+                                                AppRoute.Entry(
+                                                    categoryId = savedNotebook.categoryId,
+                                                    categoryName = savedNotebook.categoryName,
+                                                )
+                                            } else {
+                                                AppRoute.Entry()
+                                            },
+                                        )
+                                    }
                                 }
                             },
                         )
@@ -1369,7 +1384,7 @@ private fun routeTitle(route: AppRoute): String = when (route) {
     AppRoute.Home -> "拾知"
     is AppRoute.Entry -> route.categoryName ?: "全部错题"
     AppRoute.KnowledgePoints -> "知识点"
-    AppRoute.SourceTags -> "来源标签"
+    AppRoute.SourceTags -> "题目来源"
     AppRoute.Progress -> "复习进度"
     is AppRoute.CategoryCreate -> if (route.categoryId == null) "添加分类" else "编辑封面"
     AppRoute.PlanPreview -> "打印计划"

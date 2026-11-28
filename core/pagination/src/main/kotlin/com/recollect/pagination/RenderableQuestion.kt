@@ -8,6 +8,7 @@ package com.recollect.pagination
  * @property knowledgeLineCount 右上全称换行后的视觉行数，由 feature/print 计算，本模块不猜测换行
  * @property attachmentCount 0..3
  * @property sourcePage 题目来源页码（试卷/作业本第几面），用于打印稿与确认页定位；不是 pageId
+ * @property subjectName 题目所属学科名称；打印稿标题按「学科+来源」展示（2026-11-28 用户要求）
  */
 data class RenderableQuestion(
     val questionId: String,
@@ -18,4 +19,5 @@ data class RenderableQuestion(
     val attachmentCount: Int,
     val hasNoteArea: Boolean = true,
     val sourcePage: String = "",
+    val subjectName: String? = null,
 )

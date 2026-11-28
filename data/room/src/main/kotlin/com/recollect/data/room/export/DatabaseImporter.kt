@@ -186,7 +186,7 @@ class RoomDatabaseImporter(
         val tombstones = data.array("knowledgePointTombstones").mapIndexed { index, row ->
             parseTombstone(row.asObject("knowledgePointTombstones[$index]"))
         }
-        val sourceTags = data.array("sourceTags").mapIndexed { index, row ->
+        var sourceTags = data.array("sourceTags").mapIndexed { index, row ->
             parseSourceTag(row.asObject("sourceTags[$index]"))
         }
         // 每日复习时长属于用户偏好而非调度历史，跨 schema 也保留；
@@ -206,6 +206,12 @@ class RoomDatabaseImporter(
             knowledgePoints = knowledgePoints,
         )
         knowledgePoints = normalizedPoints
+        // v18：来源标签必须归属一个存在的学科；旧备份缺失或指向已删除分类时归入「语文」。
+        val categoryIds = knowledgeCategories.mapTo(mutableSetOf()) { it.id }
+        sourceTags = sourceTags.map {
+            if (it.categoryId in categoryIds) it
+            else it.copy(categoryId = KnowledgeCategoryDefaults.DEFAULT_CATEGORY_ID)
+        }
 
         // 悬空关联跳过并记录，不产生半恢复的引用（backup.md「悬空引用」）。
         val questionIds = questions.mapTo(mutableSetOf()) { it.id }
@@ -542,6 +548,9 @@ class RoomDatabaseImporter(
             id = row.string("id", context),
             name = row.string("name", context),
             createdAt = row.instant("createdAt", context),
+            // v18 之前的备份没有学科，统一归入「语文」。
+            categoryId = row.optionalString("categoryId", context)
+                ?: KnowledgeCategoryDefaults.DEFAULT_CATEGORY_ID,
         )
     }
 

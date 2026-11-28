@@ -407,6 +407,35 @@ object RecollectMigrations {
         }
     }
 
+    /**
+     * schema 17 → 18（2026-11-28 用户要求）：给来源标签增加所属学科 `categoryId`。
+     *
+     * 复用知识点分类；旧来源统一归入「语文」，之后可在「题目来源」页编辑改选。
+     */
+    val MIGRATION_17_18: Migration = object : Migration(17, 18) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `source_tag` ADD COLUMN `categoryId` TEXT NOT NULL " +
+                    "DEFAULT 'cat-chinese'",
+            )
+        }
+    }
+
+    /**
+     * schema 18 → 19（2026-11-28 用户要求）：来源名称只在同一学科内唯一。
+     *
+     * 删除全局 `name` 唯一索引，改为 `(categoryId, name)` 唯一索引；不同学科可重名。
+     */
+    val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS `index_source_tag_name`")
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_source_tag_categoryId_name` " +
+                    "ON `source_tag` (`categoryId`, `name`)",
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -424,5 +453,7 @@ object RecollectMigrations {
         MIGRATION_14_15,
         MIGRATION_15_16,
         MIGRATION_16_17,
+        MIGRATION_17_18,
+        MIGRATION_18_19,
     )
 }

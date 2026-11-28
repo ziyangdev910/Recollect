@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,19 +54,24 @@ import kotlinx.coroutines.launch
 fun KnowledgePointLibraryScreen(
     viewModel: KnowledgePointLibraryViewModel,
     modifier: Modifier = Modifier,
+    /** 打开时默认选中的分类；null 表示「全部」。从具体科目的错题本录入时预选该科目。 */
+    initialCategoryId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) { viewModel.refresh() }
 
-    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var selectedCategoryId by remember(initialCategoryId) { mutableStateOf(initialCategoryId) }
+    val filterRowState = rememberLazyListState()
     var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
 
     val tags = (viewModel.state as? UiState.Content)?.data?.tags.orEmpty()
     val categories = (viewModel.state as? UiState.Content)?.data?.categories.orEmpty()
 
-    // 分类被删除或改名后，失效的筛选回到「全部」。
-    LaunchedEffect(categories) {
-        if (selectedCategoryId != null && categories.none { it.id == selectedCategoryId }) {
+    // 分类被删除或改名后，失效的筛选回到「全部」；数据尚未读到时保留打开时的默认分类。
+    LaunchedEffect(categories, viewModel.state) {
+        if (viewModel.state is UiState.Content &&
+            selectedCategoryId != null && categories.none { it.id == selectedCategoryId }
+        ) {
             selectedCategoryId = null
         }
     }
@@ -76,6 +82,13 @@ fun KnowledgePointLibraryScreen(
         }
     }
 
+    // 默认选中的分类可能排在筛选行靠后位置：数据读入后把它滚到可见处。
+    LaunchedEffect(categories, initialCategoryId) {
+        val target = initialCategoryId ?: return@LaunchedEffect
+        val index = categories.indexOfFirst { it.id == target }
+        if (index >= 0) filterRowState.scrollToItem(index)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -83,11 +96,12 @@ fun KnowledgePointLibraryScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 分类筛选选项卡：位于「共 N 个标签」与「新增标签」按钮之上。
+        // 分类筛选选项卡：位于「共 N 个标签」与「新增知识点」按钮之上。
         KnowledgeCategoryFilterRow(
             categories = categories,
             selectedCategoryId = selectedCategoryId,
             onSelect = { selectedCategoryId = it },
+            state = filterRowState,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -105,7 +119,7 @@ fun KnowledgePointLibraryScreen(
                     dialog = LibraryDialog.Add
                 },
             ) {
-                Text("新增标签")
+                Text("新增知识点")
             }
         }
 
@@ -115,7 +129,7 @@ fun KnowledgePointLibraryScreen(
 
         when (val state = viewModel.state) {
             UiState.Loading -> CircularProgressIndicator()
-            UiState.Empty -> Text("标签库为空。点击「新增标签」创建第一个知识点标签。")
+            UiState.Empty -> Text("标签库为空。点击「新增知识点」创建第一个知识点标签。")
             is UiState.Error -> {
                 Text(state.message, color = MaterialTheme.colorScheme.error)
                 if (state.retryable) {
@@ -128,7 +142,7 @@ fun KnowledgePointLibraryScreen(
                 if (filtered.isEmpty()) {
                     Text(
                         if (tags.isEmpty()) {
-                            "标签库为空。点击「新增标签」创建第一个知识点标签。"
+                            "标签库为空。点击「新增知识点」创建第一个知识点标签。"
                         } else {
                             "当前筛选下没有匹配的标签。"
                         },
@@ -164,7 +178,7 @@ fun KnowledgePointLibraryScreen(
     when (val current = dialog) {
         null -> Unit
         LibraryDialog.Add -> KnowledgePointDialog(
-            title = "新增标签",
+            title = "新增知识点",
             initialName = "",
             initialCategoryId = selectedCategoryId,
             categories = categories,
@@ -229,6 +243,8 @@ fun KnowledgePointLibraryScreen(
 fun KnowledgePointManagerDialog(
     viewModel: KnowledgePointLibraryViewModel,
     onDismiss: () -> Unit,
+    /** 打开时默认选中的分类；从具体科目的错题本录入时传入当前科目，主页进入为 null（「全部」）。 */
+    initialCategoryId: String? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -250,6 +266,7 @@ fun KnowledgePointManagerDialog(
                 KnowledgePointLibraryScreen(
                     viewModel = viewModel,
                     modifier = Modifier.weight(1f),
+                    initialCategoryId = initialCategoryId,
                 )
             }
         }
@@ -361,8 +378,9 @@ private fun KnowledgePointDialog(
             )
         } else {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                // 2026-11-28 用户要求：缩小分类列表的卡片间距。
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 categories.forEach { category ->
                     FilterChip(

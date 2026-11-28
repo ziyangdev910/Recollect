@@ -128,6 +128,7 @@ class GeneratePlanUseCase(
                     knowledgeLineCount = measuredLines.coerceIn(1, MAX_KNOWLEDGE_LINES),
                     attachmentCount = notes.size,
                     sourcePage = sourcePages[planned.questionId].orEmpty(),
+                    subjectName = knowledgePoints.firstOrNull()?.categoryName,
                 )
                 rowsByQuestionId[planned.questionId] = PlanPageRows(
                     questionId = planned.questionId,
@@ -144,6 +145,7 @@ class GeneratePlanUseCase(
                 questionId = questionId,
                 questionNumber = renderable.questionNumber,
                 sourcePage = renderable.sourcePage,
+                subjectName = renderable.subjectName.orEmpty(),
                 knowledgeNames = renderable.knowledgeNames,
                 knowledgeLineCount = renderable.knowledgeLineCount,
                 attachmentCount = renderable.attachmentCount,
@@ -229,10 +231,11 @@ class GeneratePlanUseCase(
                         pageNumber = page.pageNumber,
                         date = page.date,
                         questionLabels = page.items.map { item ->
+                            val renderable = renderables.getValue(item.questionId)
                             formatQuestionLabel(
-                                sourcePage = sourcePages[item.questionId].orEmpty(),
-                                questionNumber = questionNumbers[item.questionId]
-                                    ?: UNKNOWN_QUESTION_NUMBER,
+                                sourcePage = renderable.sourcePage,
+                                questionNumber = renderable.questionNumber,
+                                subjectName = renderable.subjectName,
                             )
                         },
                     )

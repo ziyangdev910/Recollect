@@ -317,7 +317,7 @@ private fun ConfirmQuestionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = formatQuestionLabel(first.sourcePage, first.questionNumber),
+                    text = formatQuestionLabel(first.sourcePage, first.questionNumber, first.subjectName),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,

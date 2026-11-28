@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.recollect.common.UiState
+import com.recollect.common.formatSourceDisplayName
 import com.recollect.data.room.repository.EntryDraft
 import com.recollect.data.room.repository.EntrySummary
 import com.recollect.data.room.repository.KnowledgeCategoryItem
@@ -203,9 +204,16 @@ private fun QuestionDrawerForm(
     var questionNumber by remember(content) { mutableStateOf(content.questionNumber) }
     var pageCodeText by remember(content) { mutableStateOf(content.sourcePageCode.toString()) }
     var pageCodeTouched by remember(content) { mutableStateOf(false) }
-    var selectedSourceId by remember(content) {
+    var selectedSourceId by remember(content, initialSubjectCategoryId) {
+        // 同名来源可能分属不同学科：优先匹配题目初始学科，找不到时退回任意同名标签。
+        val initialSubject = resolveInitialSubject(content, initialSubjectCategoryId)
         mutableStateOf(
-            content.sourceTags.firstOrNull { it.name == content.sourcePageLabel }?.id,
+            content.sourceTags.firstOrNull {
+                it.name == content.sourcePageLabel &&
+                    (initialSubject == null || it.categoryId == initialSubject)
+            }?.id ?: content.sourceTags.firstOrNull {
+                it.name == content.sourcePageLabel
+            }?.id,
         )
     }
     var legacySourceName by remember(content) {
@@ -236,10 +244,21 @@ private fun QuestionDrawerForm(
     val minutesValid = minutesValue != null && minutesValue in 1..EntryDraft.MAX_REVIEW_MINUTES
     val selectedSourceName = sourceTags.firstOrNull { it.id == selectedSourceId }?.name
         ?: legacySourceName
+    fun categoryNameOf(categoryId: String): String? =
+        knowledgeCategories.firstOrNull { it.id == categoryId }?.name
+    // 「来源」卡片与其选项展示「学科+来源」；保存仍只写原始来源名称。
+    val selectedSourceTag = sourceTags.firstOrNull { it.id == selectedSourceId }
+    val selectedSourceDisplayName = selectedSourceTag?.let {
+        formatSourceDisplayName(categoryNameOf(it.categoryId), it.name)
+    } ?: legacySourceName
     val selectedKnowledge = knowledgeTags
         .filter { it.id in selectedIds }
         .sortedBy { it.number }
     val filteredKnowledgeTags = knowledgeTags.filter {
+        selectedSubjectId == null || it.categoryId == selectedSubjectId
+    }
+    // 选择科目后只列该学科下的来源（2026-11-28 用户要求，与知识点一致）。
+    val filteredSourceTags = sourceTags.filter {
         selectedSubjectId == null || it.categoryId == selectedSubjectId
     }
     val selectedSubject = knowledgeCategories.firstOrNull { it.id == selectedSubjectId }
@@ -265,6 +284,14 @@ private fun QuestionDrawerForm(
                 .mapTo(HashSet()) { it.id }
             selectedIds.retainAll(allowed)
             selectionLimitReached = false
+            // 来源同样按学科过滤：已选来源不属于新学科时清空，避免留下列表里看不到的来源。
+            val allowedSources = sourceTags
+                .filter { it.categoryId == category.id }
+                .mapTo(HashSet()) { it.id }
+            if (selectedSourceId != null && selectedSourceId !in allowedSources) {
+                selectedSourceId = null
+                applyDefaultCodeForSource(hasSource = false)
+            }
         }
         expandedSection = DrawerSection.NONE
     }
@@ -335,6 +362,11 @@ private fun QuestionDrawerForm(
                 }
 
                 // 题目卡片实时预览：与错题本列表使用同一张卡片，无「更多」菜单与序号。
+                // 学科优先取当前科目，未选科目时按第一个已选知识点的分类推导。
+                val previewSubjectName = selectedSubject?.name
+                    ?: selectedKnowledge.firstOrNull()?.let { knowledge ->
+                        knowledgeCategories.firstOrNull { it.id == knowledge.categoryId }?.name
+                    }
                 EntryQuestionCard(
                     row = EntrySummary(
                         questionId = content.questionId.orEmpty(),
@@ -343,6 +375,7 @@ private fun QuestionDrawerForm(
                         sourcePageLabel = selectedSourceName,
                         knowledgeNames = selectedKnowledge.map { it.name },
                         knowledgePointIds = selectedIds.toList(),
+                        subjectName = previewSubjectName,
                         estimatedReviewMinutes = minutesValue ?: 0,
                     ),
                 )
@@ -390,7 +423,7 @@ private fun QuestionDrawerForm(
                         SelectorRow(
                             label = "来源",
                             // 未选来源时题目按试卷口径展示，字段本身也明确提示这一点。
-                            value = selectedSourceName.ifBlank { "未选择（来自试卷）" },
+                            value = selectedSourceDisplayName.ifBlank { "未选择（来自试卷）" },
                             stacked = true,
                             expanded = expandedSection == DrawerSection.SOURCE,
                             onClick = {
@@ -446,14 +479,23 @@ private fun QuestionDrawerForm(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.error,
                         )
+                    } else if (filteredSourceTags.isEmpty() && !hasLegacyChip) {
+                        Text(
+                            text = "当前科目下暂无来源，可切换其他科目或新增来源。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
                     } else {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            sourceTags.forEach { tag ->
+                            filteredSourceTags.forEach { tag ->
                                 OptionCard(
-                                    label = tag.name,
+                                    label = formatSourceDisplayName(
+                                        categoryNameOf(tag.categoryId),
+                                        tag.name,
+                                    ),
                                     selected = tag.id == selectedSourceId,
                                     container = if (tag.id == selectedSourceId) {
                                         colors.primaryContainer
@@ -705,18 +747,28 @@ private fun QuestionDrawerForm(
     if (showSourceManager) {
         SourceTagManagerDialog(
             viewModel = sourceTagViewModel,
+            // 从某个学科的错题本进入并打开「管理来源」时默认选中该学科；
+            // 从主页进入未选学科时保持「全部」（2026-11-28 用户要求）。
+            initialCategoryId = selectedSubjectId,
             onDismiss = {
                 showSourceManager = false
-                // 窗口内可能新增/重命名/删除来源：关闭时同步最新候选，已填表单保持不变。
+                // 窗口内可能新增/编辑/删除来源：关闭时同步最新候选，已填表单保持不变。
                 val latest = (sourceTagViewModel.state as? UiState.Content)?.data?.tags
                     ?: sourceTags
                 sourceTags = latest
-                if (selectedSourceId != null && latest.none { it.id == selectedSourceId }) {
+                val currentTag = latest.firstOrNull { it.id == selectedSourceId }
+                if (selectedSourceId != null &&
+                    (currentTag == null ||
+                        (selectedSubjectId != null && currentTag.categoryId != selectedSubjectId))
+                ) {
                     selectedSourceId = null
                     applyDefaultCodeForSource(hasSource = false)
                 }
                 if (legacySourceName.isNotBlank()) {
-                    latest.firstOrNull { it.name == legacySourceName }?.let { tag ->
+                    latest.firstOrNull {
+                        it.name == legacySourceName &&
+                            (selectedSubjectId == null || it.categoryId == selectedSubjectId)
+                    }?.let { tag ->
                         selectedSourceId = tag.id
                         legacySourceName = ""
                         applyDefaultCodeForSource(hasSource = true)
@@ -729,6 +781,9 @@ private fun QuestionDrawerForm(
     if (showKnowledgeManager) {
         KnowledgePointManagerDialog(
             viewModel = knowledgePointViewModel,
+            // 从某个科目的错题本进入并打开「管理知识点」时默认选中该科目；
+            // 从主页进入未选科目时保持「全部」（2026-11-28 用户要求）。
+            initialCategoryId = selectedSubjectId,
             onDismiss = {
                 showKnowledgeManager = false
                 val managerState = knowledgePointViewModel.state

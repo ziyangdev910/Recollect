@@ -18,7 +18,7 @@
 - 左侧填涂区：约 40% 宽（`leftRatio = 0.42`，为加宽档位文字间距留出空间）；表头"序号 | 知识点 | 掌握 | 较熟悉 | 不会"；**每知识点一行，按 `KnowledgePoint.number` 升序稳定排列**（C-015）；仅打印 printable 知识点（`!dormant && activeQuestionCount > 0`）；名称限一行，**仅在左侧**超 10 个 Unicode 码点截断为前 9 字 + "…"（C-013）；三框为答题卡式 16:9 宽格（`bubbleWidthMm × bubbleHeightMm` = 5.7 × 3.2mm），水平等距、框间距 **3.1mm**，便于横向填涂并避免「掌握 / 较熟悉 / 不会」挤在一起（2026-11-22 用户要求）；序号列 6mm、知识点列 34mm、列间距 1.5mm；行高 7.5mm。三个填涂格中心 x 为 71.85 / 80.65 / 89.45mm（`a4Print()`）；OMR 仍只采样每个框中心 2.5mm×2.5mm 窗口（见 `scan-pipeline.md`）。
 - 每日题序徽标（2026-11-25 用户要求）：以每日复习计划为编组，为每道题绘制「【n】」题序（1 起）；同一天跨页连续编号，换日从 1 重新开始。徽标 3.8mm 加粗，绘制在左侧「序号」列左边 1mm（题块左上角，位于 12–26mm 页边空白带），纵向与题块首行对齐；首题起点为 33mm，低于左上 ArUco 白边的 8–26mm，不会侵入定位标记，也不改变填涂区列几何、OMR 采样中心与 QR。
 - 右上题目信息区：约 58% 宽；与左上填涂区并排，顶部信息段高度取两者较高者（`TemplateGeometry.topSectionHeightMm`）：
-  - 第一行：`来源 第X页 第Y题` 加粗，与计划预览共用 `core:common` 的 `formatQuestionLabel`（2026-11-25 用户要求；此前为「题号 {questionNumber}　来源页 {sourcePage}」）：X 为页码编号、Y 为题号；`sourcePage` 为来源页码的展示串（用户可调编号，或 `编号-说明`，如 `2-同步练习`；说明为空时只有编号。2026-11-20 用户要求），没有来源说明时按试卷份数显示 `第X份试卷`（如 `第2份试卷 第T-1题`，2026-11-28 用户要求），无来源页码时只显示 `第Y题`。QR 载荷仍为完整 `pageId`（C-014），但纸面不再显示完整 pageId，扫码失败后的手动回退见 `docs/conflicts.md` C-095；
+  - 第一行：`学科+来源 第X页 第Y题` 加粗，与计划预览共用 `core:common` 的 `formatQuestionLabel`（2026-11-25 / 2026-11-28 用户要求；此前为「题号 {questionNumber}　来源页 {sourcePage}」）：学科取编号最小的关联知识点分类，来源名已以学科开头时不重复拼接；X 为页码编号、Y 为题号；`sourcePage` 为来源页码的展示串（用户可调编号，或 `编号-说明`，如 `2-同步练习`；说明为空时只有编号。2026-11-20 用户要求），没有来源说明时按试卷份数显示 `第X份学科试卷`（如 `第2份英语试卷 第T-1题`；学科为空时退回 `第2份试卷`，2026-11-28 用户要求），无来源页码时只显示 `第Y题`。QR 载荷仍为完整 `pageId`（C-014），但纸面不再显示完整 pageId，扫码失败后的手动回退见 `docs/conflicts.md` C-095；
   - 第二行起：**知识点全称**，与左侧同一 printable 集合、按 `number` 升序以 `" / "` 拼接成一个长文本，允许自动换行；不套用左侧的 8–10 字截断规则（C-013）；名称数量等于知识点数量，由计划/数据层保证（C-067）；
   - 换行与高度：行高 = `rowHeightMm`；最多 4 个视觉行；超过 4 行时字号从 3.2mm 逐级降到下限 2.8mm；仍超出则末行以省略号截断，并在计划生成结果中给出 `KNOWLEDGE_TEXT_OVERFLOW` 警告（由计划层产出并与分页警告合并，C-064；正常 1–4 个知识点不应触发）；
   - 换行后的视觉行数 `knowledgeLineCount` 传给 `PagePlanner`，与 `knowledgeCount` 一起决定顶部信息段高度（取左填涂行与右信息行的较高者）；
@@ -68,7 +68,7 @@ data class PrintJob(
 - **条目整条移至下页时**，不绘制“续下页”文本，也不画框；分页结果中的 `continuationMarkers` 仅作内部元数据（C-063）。
 - 渲染器不得在 `onLayout`/`onWrite` 中临时压缩行高来"塞下"条目；放不下就是放不下，由 `PagePlanner` 决定移页或溢出。
 - 打印前由计划层把本页的 `PlanPage.questionIds` 与 `PlanPage.knowledgeRows`（行快照 + trigger 标记）写入数据库，并把每道题的 `Question.lastScheduledDate` 写为该题的目标日；没有快照的旧稿不得按当前关联重算，回读/确认时阻断并提示重新生成计划、按新稿打印（C-009/C-015/C-033 方案一、C-072 方案 A）。
-- 打印文档写出成功后，App 内必须显示「已打印 / 未打印」确认（C-094 方案 B）；只有用户点「已打印」才写 `Question.pageId` 与 `Question.qrPayload`（最近一次打印快照），点「未打印」或直接离开则不写。快照写入还必须校验计划仍为当前计划（GENERATED/PRINTED）：已被“重新生成本周计划”替代的 SUPERSEDED 计划不得覆盖最新快照，并提示未更新（C-097）。系统 `onWrite` 只代表文档生成，不代表纸张打印完成；打印失败不写（C-033 方案一）。「分享 PDF」使用同一份 `PrintLayout` 与 `PrintPdfWriter` 生成缓存文件并经 `FileProvider` 打开系统分享面板；分享成功后同样写入 `Question.pageId/qrPayload` 并标记计划 PRINTED（与「已打印」同一回写入口），计划已被替代时不更新并提示（2026-11-24 用户要求）。
+- 打印文档写出成功（或分享面板打开）后，以 `PrintSnapshotWriter` 回写 `Question.pageId` 与 `Question.qrPayload`（最近一次打印快照）并把计划标记为 PRINTED；2026-11-27 起不再显示「已打印 / 未打印」确认（C-094 方案 B 的确认分支已废弃）。快照写入还必须校验计划仍为当前计划（GENERATED/PRINTED）：已被“重新生成本周计划”替代的 SUPERSEDED 计划不得覆盖最新快照，并提示未更新（C-097）。系统 `onWrite` 只代表文档生成，不代表纸张打印完成。「分享 PDF」使用同一份 `PrintLayout` 与 `PrintPdfWriter` 生成缓存文件并经 `FileProvider` 打开系统分享面板；分享面板打开即视为文档已导出并写入快照，计划已被替代时不更新并提示（2026-11-24 / 2026-11-27 用户要求）。
 - `PlanPage` 已在 `feature/planning` 持久化；打印层不重复写。
 
 ## 验收（C-029 方案一：真机/模拟器上的引擎回读）

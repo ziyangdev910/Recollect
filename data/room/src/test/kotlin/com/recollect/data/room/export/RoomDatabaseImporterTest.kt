@@ -100,6 +100,7 @@ class RoomDatabaseImporterTest {
         assertEquals(1, dao.questions.size)
         assertEquals(1, dao.crossRefs.size)
         assertEquals(1, dao.sourceTags.size)
+        assertEquals("cat-math", dao.sourceTags.single().categoryId, "来源学科随备份恢复")
         assertEquals(1, dao.numberSequences.size)
         // 每日复习时长随备份恢复。
         assertEquals(45, dao.appSettings.single().dailyReviewMinutes)
@@ -161,6 +162,22 @@ class RoomDatabaseImporterTest {
     }
 
     @Test
+    fun `旧备份的来源标签缺少学科时归入语文`() = runBlocking {
+        val dao = FakeRestoreDao()
+        val importer = importer(dao)
+        val oldBackup = backupJson()
+            .replace(", \"categoryId\": \"cat-math\"", "")
+
+        val result = importer.apply(oldBackup)
+
+        assertIs<ImportResult.Success>(result)
+        assertEquals(
+            KnowledgeCategoryDefaults.DEFAULT_CATEGORY_ID,
+            dao.sourceTags.single().categoryId,
+        )
+    }
+
+    @Test
     fun `悬空关联被跳过而不产生半恢复引用`() = runBlocking {
         val dao = FakeRestoreDao()
         val importer = importer(dao)
@@ -185,7 +202,7 @@ class RoomDatabaseImporterTest {
     )
 
     private fun backupJson(
-        schemaVersion: Int = 17,
+        schemaVersion: Int = 19,
         withHistory: Boolean = false,
         withCategories: Boolean = true,
     ): String {
@@ -346,7 +363,7 @@ class RoomDatabaseImporterTest {
             ],
             "knowledgeNumberSequences": [ { "id": 1, "lastIssued": 4 } ],
             "sourceTags": [
-              { "id": "tag-1", "name": "作业本", "createdAt": "2026-11-18T00:00:00Z" }
+              { "id": "tag-1", "name": "作业本", "createdAt": "2026-11-18T00:00:00Z", "categoryId": "cat-math" }
             ],
             "appSettings": [
               { "id": 1, "dailyReviewMinutes": 45 }

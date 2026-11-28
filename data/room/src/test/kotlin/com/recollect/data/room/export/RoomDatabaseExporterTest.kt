@@ -46,7 +46,7 @@ class RoomDatabaseExporterTest {
 
         assertEquals("recollect-20261122-1605.json", document.fileName)
         assertContains(document.json, "\"backupFormatVersion\": 1")
-        assertContains(document.json, "\"roomSchemaVersion\": 17")
+        assertContains(document.json, "\"roomSchemaVersion\": 19")
         assertContains(document.json, "\"appVersionName\": \"0.1.0\"")
         assertContains(document.json, "\"exportedAt\": \"2026-11-22T08:05:00Z\"")
         listOf(
@@ -207,6 +207,7 @@ class RoomDatabaseExporterTest {
                     id = "tag-1",
                     name = "作业本",
                     createdAt = Instant.parse("2026-11-18T00:00:00Z"),
+                    categoryId = "cat-math",
                 ),
             ),
         )
@@ -239,6 +240,8 @@ class RoomDatabaseExporterTest {
         assertContains(document.json, "\"status\": \"PRINTED\"")
         assertContains(document.json, "\"dailyMinutes\": 45")
         assertContains(document.json, "\"categoryId\": \"cat-chinese\"")
+        // v18：来源标签导出来源所属学科。
+        assertContains(document.json, "\"categoryId\": \"cat-math\"")
         assertContains(document.json, "\"name\": \"语文\"")
         // v15：分类封面按可选字段导出；旧分类为 null 时不写这两个键。
         assertContains(document.json, "\"coverTone\": 2")

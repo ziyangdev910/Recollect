@@ -2,7 +2,6 @@ package com.recollect.feature.entry
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,15 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.recollect.common.UiState
+import com.recollect.common.formatQuestionLabel
 import com.recollect.data.room.repository.EntrySummary
 import kotlinx.coroutines.launch
 
@@ -65,7 +62,8 @@ import kotlinx.coroutines.launch
  * 错题本页面（2026-11-27 用户要求，参照 reference/EntryWindow.png 重做）。
  *
  * 顶部是来源、知识点与录入时间筛选行，搜索按钮位于该行最右侧；展开的搜索框在筛选行上方。
- * 题目按修改时间倒序 / 正序排列为卡片，切换排序时平滑重排；底部胶囊栏只保留「录入」「打印」两个操作（去掉「复习」）。
+ * 题目按修改时间倒序 / 正序排列为卡片，切换排序时平滑重排；底部胶囊栏只保留「录入」一个操作
+ * （2026-11-28 用户要求去掉「打印」，打印计划统一从首页底部胶囊栏进入）。
  * 从首页每个分类卡片进入时，[categoryId] 限定只显示该分类下的题目。
  * 2026-11-28 用户要求：删除选项卡后，进一步去除「今天 / 昨天 / 更早」分组标签，列表改为扁平排序。
  */
@@ -73,13 +71,10 @@ import kotlinx.coroutines.launch
 fun EntryScreen(
     viewModel: EntryViewModel,
     listState: LazyListState,
-    onCreatePlan: () -> Unit,
     onCreateQuestion: () -> Unit,
     onEditQuestion: (String) -> Unit,
     /** 当前错题本对应的知识点分类；null 表示「全部错题」。 */
     categoryId: String? = null,
-    /** 首次演示用：报告「打印」按钮的位置，供黑底蒙层聚焦。 */
-    onPlanButtonBounds: (Rect) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     // 从编辑页返回时复用同一 ViewModel 与 LazyListState；仅在首次进入或保存后刷新列表。
@@ -272,8 +267,6 @@ fun EntryScreen(
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             onCreateQuestion = onCreateQuestion,
-            onCreatePlan = onCreatePlan,
-            onPlanButtonBounds = onPlanButtonBounds,
         )
     }
 
@@ -297,7 +290,10 @@ fun EntryScreen(
                 )
             },
         ) {
-            Text("确定删除「${row.questionNumber}」吗？删除后退出复习计划，历史反馈保留。")
+            Text(
+                "确定删除「${formatQuestionLabel(row.sourcePage, row.questionNumber, row.subjectName)}」吗？" +
+                    "删除后退出复习计划，历史反馈保留。",
+            )
             viewModel.actionError?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error)
             }
@@ -653,13 +649,11 @@ private fun NoMatch(
     }
 }
 
-/** 底部胶囊栏：「录入 | 打印」。 */
+/** 底部胶囊栏：只保留「录入」（打印计划统一从首页进入，2026-11-28 用户要求）。 */
 @Composable
 private fun EntryBottomBar(
     modifier: Modifier,
     onCreateQuestion: () -> Unit,
-    onCreatePlan: () -> Unit,
-    onPlanButtonBounds: (Rect) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -677,20 +671,6 @@ private fun EntryBottomBar(
                 iconRes = R.drawable.ic_add,
                 label = "录入",
                 onClick = onCreateQuestion,
-            )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(colors.outlineVariant),
-            )
-            EntryPillAction(
-                iconRes = R.drawable.ic_print,
-                label = "打印",
-                onClick = onCreatePlan,
-                modifier = Modifier.onGloballyPositioned {
-                    onPlanButtonBounds(it.boundsInRoot())
-                },
             )
         }
     }

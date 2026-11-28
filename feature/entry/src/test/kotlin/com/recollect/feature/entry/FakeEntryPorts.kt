@@ -171,19 +171,20 @@ internal class FakeSourceTagRepository(
 
     override suspend fun tags(): List<SourceTagItem> = stored.toList()
 
-    override suspend fun create(name: String): SourceTagItem {
+    override suspend fun create(name: String, categoryId: String): SourceTagItem {
         val item = SourceTagItem(
             id = "source-${stored.size + 1}",
             name = name.trim(),
             linkedQuestionCount = 0,
+            categoryId = categoryId,
         )
         stored += item
         return item
     }
 
-    override suspend fun rename(sourceTagId: String, name: String) {
+    override suspend fun update(sourceTagId: String, name: String, categoryId: String) {
         val index = stored.indexOfFirst { it.id == sourceTagId }
-        stored[index] = stored[index].copy(name = name.trim())
+        stored[index] = stored[index].copy(name = name.trim(), categoryId = categoryId)
     }
 
     override suspend fun delete(sourceTagId: String) {
@@ -191,8 +192,17 @@ internal class FakeSourceTagRepository(
     }
 }
 
-internal fun sourceTag(id: String, name: String, linkedQuestionCount: Int = 0) =
-    SourceTagItem(id = id, name = name, linkedQuestionCount = linkedQuestionCount)
+internal fun sourceTag(
+    id: String,
+    name: String,
+    linkedQuestionCount: Int = 0,
+    categoryId: String = DEFAULT_CATEGORY_ID,
+) = SourceTagItem(
+    id = id,
+    name = name,
+    linkedQuestionCount = linkedQuestionCount,
+    categoryId = categoryId,
+)
 
 internal fun tag(
     id: String,

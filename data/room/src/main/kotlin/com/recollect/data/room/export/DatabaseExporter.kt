@@ -247,6 +247,7 @@ class RoomDatabaseExporter(
         "id" to id.asJsonString(),
         "name" to name.asJsonString(),
         "createdAt" to createdAt.asJsonInstant(),
+        "categoryId" to categoryId.asJsonString(),
     )
 
     private fun com.recollect.data.room.entity.AppSettings.toJson() = jsonObject(

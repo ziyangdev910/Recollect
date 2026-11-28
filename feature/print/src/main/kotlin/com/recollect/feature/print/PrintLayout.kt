@@ -620,13 +620,13 @@ object PrintLayoutBuilder {
     )
 
     /**
-     * 右上第一行：`来源 第X页 第Y题`（2026-11-25 用户要求）。
+     * 右上第一行：`学科+来源 第X页 第Y题`（2026-11-25 / 2026-11-28 用户要求）。
      *
      * 与计划预览共用 [formatQuestionLabel]；X 为页码编号、Y 为题号，
-     * 来源说明缺失时显示 `第X份试卷 第Y题`（2026-11-28 用户要求）。QR 载荷与页脚仍使用完整 pageId。
+     * 来源说明缺失时显示 `第X份学科试卷 第Y题`。QR 载荷与页脚仍使用完整 pageId。
      */
     private fun pageLineText(question: RenderableQuestion): String =
-        formatQuestionLabel(question.sourcePage, question.questionNumber)
+        formatQuestionLabel(question.sourcePage, question.questionNumber, question.subjectName)
 }
 
 /** C-013：左侧名称超过 10 个 Unicode 码点时截断为前 9 个码点 + “…”；右上保留全称。 */

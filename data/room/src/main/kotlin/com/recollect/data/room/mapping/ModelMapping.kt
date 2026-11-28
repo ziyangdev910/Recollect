@@ -89,6 +89,7 @@ fun PlannedQuestion.toRenderableQuestion(
     knowledgeLineCount: Int,
     attachmentCount: Int,
     sourcePage: String = "",
+    subjectName: String? = null,
 ): RenderableQuestion {
     val printableKnowledgeCount = triggeredKnowledgeIds.size + nonTriggeredKnowledgeIds.size
     require(knowledgeNames.size == printableKnowledgeCount) {
@@ -104,6 +105,7 @@ fun PlannedQuestion.toRenderableQuestion(
         knowledgeLineCount = knowledgeLineCount,
         attachmentCount = attachmentCount,
         sourcePage = sourcePage,
+        subjectName = subjectName,
     )
 }
 

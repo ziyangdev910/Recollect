@@ -1,6 +1,6 @@
 {
   "backupFormatVersion": 1,
-  "roomSchemaVersion": 17,
+  "roomSchemaVersion": 19,
   "appVersionName": "0.2.0",
   "exportedAt": "2024-01-01T00:00:00Z",
   "data": {
@@ -112,8 +112,9 @@
     "sourceTags": [
       {
         "id": "demo-tag-01",
-        "name": "人教版九年级数学上册",
-        "createdAt": "2024-01-01T00:00:01Z"
+        "name": "九年级上册作业本",
+        "createdAt": "2024-01-01T00:00:01Z",
+        "categoryId": "cat-math"
       }
     ],
     "appSettings": [

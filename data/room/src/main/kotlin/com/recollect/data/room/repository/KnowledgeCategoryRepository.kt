@@ -2,6 +2,7 @@ package com.recollect.data.room.repository
 
 import com.recollect.data.room.dao.KnowledgeCategoryDao
 import com.recollect.data.room.dao.KnowledgePointDao
+import com.recollect.data.room.dao.SourceTagDao
 import com.recollect.data.room.entity.KnowledgeCategory
 import java.time.Clock
 import java.util.UUID
@@ -40,7 +41,7 @@ interface KnowledgeCategoryRepository {
     /** 按给定 id 顺序重排首页错题本卡片；ids 必须恰好覆盖现有全部分类。 */
     suspend fun reorder(categoryIds: List<String>)
 
-    /** 删除分类；仍有知识点归属该分类时拒绝。 */
+    /** 删除分类；仍有知识点或题目来源归属该分类时拒绝。 */
     suspend fun delete(categoryId: String)
 }
 
@@ -70,6 +71,7 @@ class RoomKnowledgeCategoryRepository(
     private val transactionRunner: TransactionRunner,
     private val categoryDao: KnowledgeCategoryDao,
     private val knowledgePointDao: KnowledgePointDao,
+    private val sourceTagDao: SourceTagDao,
     private val clock: Clock,
 ) : KnowledgeCategoryRepository {
 
@@ -179,6 +181,12 @@ class RoomKnowledgeCategoryRepository(
             if (categoryDao.knowledgePointCount(categoryId) > 0) {
                 throw KnowledgeCategoryInUseException(
                     "该分类下仍有知识点，不能删除。请先把这些知识点移到其他分类。",
+                )
+            }
+            // 来源标签也归属学科（schema v18）：仍有来源时同样拒绝，避免来源失去学科。
+            if (sourceTagDao.countByCategory(categoryId) > 0) {
+                throw KnowledgeCategoryInUseException(
+                    "该分类下仍有题目来源，不能删除。请先把这些来源移到其他分类。",
                 )
             }
             categoryDao.delete(categoryId)

@@ -1,5 +1,6 @@
 package com.recollect.data.room.repository
 
+import com.recollect.data.room.dao.KnowledgeCategoryDao
 import com.recollect.data.room.dao.KnowledgePointDao
 import com.recollect.data.room.dao.QuestionDao
 import com.recollect.data.room.dao.QuestionKnowledgeCrossRefDao
@@ -21,6 +22,7 @@ import java.util.UUID
 class RoomEntryRepository(
     private val transactionRunner: TransactionRunner,
     private val knowledgePointDao: KnowledgePointDao,
+    private val knowledgeCategoryDao: KnowledgeCategoryDao,
     private val questionDao: QuestionDao,
     private val crossRefDao: QuestionKnowledgeCrossRefDao,
     private val clock: Clock,
@@ -111,6 +113,7 @@ class RoomEntryRepository(
 
     override suspend fun summaries(): List<EntrySummary> {
         val knowledgePoints = knowledgePointDao.allOrderedByNumber().associateBy { it.id }
+        val categoryNames = knowledgeCategoryDao.all().associate { it.id to it.name }
         val refsByQuestion = crossRefDao.all().groupBy { it.questionId }
         return questionDao.activeOrderedByUpdatedAt().map { question ->
             val resolved = refsByQuestion[question.id].orEmpty()
@@ -125,6 +128,7 @@ class RoomEntryRepository(
                 sourcePageLabel = question.sourcePage,
                 knowledgeNames = resolved.map { it.name },
                 knowledgePointIds = resolved.map { it.id },
+                subjectName = resolved.firstOrNull()?.categoryId?.let(categoryNames::get),
                 categoryIds = resolved.mapTo(linkedSetOf()) { it.categoryId },
                 estimatedReviewMinutes = question.estimatedReviewMinutes,
                 printed = question.pageId.isNotEmpty(),
@@ -187,7 +191,7 @@ class RoomEntryRepository(
         }
     }
 
-    private fun summaryOf(
+    private suspend fun summaryOf(
         questionId: String,
         validated: ValidatedDraft,
         selected: List<KnowledgePoint>,
@@ -202,6 +206,8 @@ class RoomEntryRepository(
             sourcePageLabel = validated.sourcePageLabel,
             knowledgeNames = ordered.map { it.name },
             knowledgePointIds = ordered.map { it.id },
+            subjectName = ordered.firstOrNull()?.categoryId
+                ?.let { knowledgeCategoryDao.byId(it)?.name },
             categoryIds = ordered.mapTo(linkedSetOf()) { it.categoryId },
             estimatedReviewMinutes = validated.estimatedReviewMinutes,
             printed = printed,

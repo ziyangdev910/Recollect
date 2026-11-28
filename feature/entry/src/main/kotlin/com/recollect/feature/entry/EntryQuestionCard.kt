@@ -34,7 +34,7 @@ import com.recollect.common.formatQuestionLabelLines
 import com.recollect.data.room.repository.EntrySummary
 
 /**
- * 题目卡片：大标题分两行——来源（无来源时「编号X」）与「第X页 第Y题」；其下耗时与知识点标签并排，
+ * 题目卡片：大标题分两行——「学科+来源」（无来源时「第X份学科试卷」）与「第X页 第Y题」；其下耗时与知识点标签并排，
  * 右下角可显示按当前列表顺序生成的临时编号「#N」。
  *
  * 错题本列表与「录入题目」底部抽屉的实时预览共用同一张卡片：
@@ -72,8 +72,12 @@ internal fun EntryQuestionCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    // 来源与「第X页 第Y题」分行显示；无来源时第一行为「编号X」。
-                    val labelLines = formatQuestionLabelLines(row.sourcePage, row.questionNumber)
+                    // 学科+来源与「第X页 第Y题」分行显示；无来源时第一行为「第X份学科试卷」。
+                    val labelLines = formatQuestionLabelLines(
+                        row.sourcePage,
+                        row.questionNumber,
+                        row.subjectName,
+                    )
                     // 与「复习进度」页的题目卡片保持一致：16sp 的 titleMedium。
                     Text(
                         text = labelLines.first,

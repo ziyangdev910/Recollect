@@ -12,6 +12,7 @@ import com.recollect.data.room.entity.ScanSessionStatus
 import com.recollect.data.room.entity.UserDecision
 import com.recollect.data.room.repository.ConfirmedDecision
 import com.recollect.data.room.repository.FakeConfirmationDecisionLogDao
+import com.recollect.data.room.repository.FakeKnowledgeCategoryDao
 import com.recollect.data.room.repository.FakeKnowledgePointDao
 import com.recollect.data.room.repository.FakeNoteAttachmentItemDao
 import com.recollect.data.room.repository.FakePendingFeedbackDao
@@ -86,7 +87,10 @@ class ApplyFeedbackUseCaseTest {
         clock = clock,
     )
     private val useCase = ApplyFeedbackUseCase(
-        knowledgePointRepository = RoomKnowledgePointRepository(FakeKnowledgePointDao(stores)),
+        knowledgePointRepository = RoomKnowledgePointRepository(
+            FakeKnowledgePointDao(stores),
+            FakeKnowledgeCategoryDao(stores),
+        ),
         reviewFeedbackHistoryRepository = RoomReviewFeedbackHistoryRepository(FakeReviewFeedbackDao(stores)),
         feedbackRepository = feedbackRepository,
         nextDueCalculator = MaimemoNextDueCalculator(),

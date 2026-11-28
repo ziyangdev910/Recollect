@@ -105,6 +105,10 @@ internal fun HomeScreen(
     onRecordButtonBounds: (Rect) -> Unit = {},
     /** 首次演示：高亮「录入」按钮（底部栏始终可见，无需滚动）。 */
     focusRecordButton: Boolean = false,
+    /** 首次演示用：报告「打印计划」按钮的位置，供黑底蒙层聚焦。 */
+    onPlanButtonBounds: (Rect) -> Unit = {},
+    /** 首次演示：高亮「打印计划」按钮。 */
+    focusPlanButton: Boolean = false,
     /** 首次演示用：报告「扫描回读」按钮的位置，供黑底蒙层聚焦。 */
     onScanButtonBounds: (Rect) -> Unit = {},
     /** 首次演示：高亮「扫描回读」按钮。 */
@@ -284,6 +288,8 @@ internal fun HomeScreen(
             onScan = onScan,
             onRecordButtonBounds = onRecordButtonBounds,
             focusRecordButton = focusRecordButton,
+            onPlanButtonBounds = onPlanButtonBounds,
+            focusPlanButton = focusPlanButton,
             onScanButtonBounds = onScanButtonBounds,
             focusScanButton = focusScanButton,
         )
@@ -650,6 +656,8 @@ private fun HomeBottomBar(
     onScan: () -> Unit,
     onRecordButtonBounds: (Rect) -> Unit,
     focusRecordButton: Boolean,
+    onPlanButtonBounds: (Rect) -> Unit,
+    focusPlanButton: Boolean,
     onScanButtonBounds: (Rect) -> Unit,
     focusScanButton: Boolean,
 ) {
@@ -677,6 +685,8 @@ private fun HomeBottomBar(
                 iconRes = R.drawable.ic_home_plan,
                 label = "打印计划",
                 onClick = onCreatePlan,
+                highlighted = focusPlanButton,
+                modifier = Modifier.onGloballyPositioned { onPlanButtonBounds(it.boundsInRoot()) },
             )
             PillDivider()
             PillAction(

@@ -26,6 +26,8 @@ data class ConfirmRow(
     val questionNumber: String,
     /** 题目来源页码（试卷/作业本第几面），不是打印稿 pageId。 */
     val sourcePage: String = "",
+    /** 题目所属学科名称；用于标题「学科+来源」与「第X份学科试卷」（2026-11-28 用户要求）。 */
+    val subjectName: String? = null,
     val knowledgePointId: String,
     val knowledgeNumber: Int?,
     val knowledgeName: String?,

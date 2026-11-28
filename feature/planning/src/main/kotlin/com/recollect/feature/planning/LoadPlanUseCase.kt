@@ -51,6 +51,7 @@ class LoadPlanUseCase(
                 attachmentCount = meta.attachmentCount,
                 hasNoteArea = meta.hasNoteArea,
                 sourcePage = meta.sourcePage,
+                subjectName = meta.subjectName.ifBlank { null },
             )
         }
         val notes = questionIds.associateWith { questionId ->
@@ -110,7 +111,11 @@ class LoadPlanUseCase(
                         date = page.date,
                         questionLabels = page.questionIds.map { questionId ->
                             val meta = metaById.getValue(questionId)
-                            formatQuestionLabel(meta.sourcePage, meta.questionNumber)
+                            formatQuestionLabel(
+                                meta.sourcePage,
+                                meta.questionNumber,
+                                meta.subjectName.ifBlank { null },
+                            )
                         },
                     )
                 },

@@ -10,6 +10,8 @@ data class PlanRenderMeta(
     val questionId: String,
     val questionNumber: String,
     val sourcePage: String,
+    /** 题目所属学科名称；旧计划没有该字段时为空，打印标题退回不带学科的格式。 */
+    val subjectName: String = "",
     val knowledgeNames: List<String>,
     val knowledgeLineCount: Int,
     val attachmentCount: Int,
@@ -20,9 +22,9 @@ data class PlanRenderMeta(
 /**
  * `plan.renderMeta` 的编解码。
  *
- * 结构：`[{"questionId","questionNumber","sourcePage","knowledgeNames":["…"],
+ * 结构：`[{"questionId","questionNumber","sourcePage","subjectName","knowledgeNames":["…"],
  * "knowledgeLineCount","attachmentCount","hasNoteArea","noteTexts":["…"]}]`。
- * 解码严格：缺字段或结构非法直接抛 [IllegalArgumentException]。
+ * 解码严格：缺字段或结构非法直接抛 [IllegalArgumentException]；`subjectName` 为 v18 新增，旧计划缺失时为空字符串。
  */
 object PlanRenderMetaJson {
 
@@ -36,6 +38,8 @@ object PlanRenderMetaJson {
             appendQuoted(item.questionNumber)
             append(",\"sourcePage\":")
             appendQuoted(item.sourcePage)
+            append(",\"subjectName\":")
+            appendQuoted(item.subjectName)
             append(",\"knowledgeNames\":")
             appendStringArray(item.knowledgeNames)
             append(",\"knowledgeLineCount\":").append(item.knowledgeLineCount)
@@ -118,6 +122,8 @@ object PlanRenderMetaJson {
                 questionId = fields.string("questionId"),
                 questionNumber = fields.string("questionNumber"),
                 sourcePage = fields.string("sourcePage"),
+                // v18 之前冻结的计划没有学科，按空字符串兼容。
+                subjectName = fields["subjectName"] as? String ?: "",
                 knowledgeNames = fields.stringList("knowledgeNames"),
                 knowledgeLineCount = fields.number("knowledgeLineCount").toInt(),
                 attachmentCount = fields.number("attachmentCount").toInt(),

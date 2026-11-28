@@ -1,6 +1,7 @@
 package com.recollect.data.room.repository
 
 import com.recollect.data.room.dao.QuestionKnowledgeCrossRefDao
+import com.recollect.data.room.entity.KnowledgeCategory
 import com.recollect.data.room.entity.KnowledgePoint
 import com.recollect.data.room.entity.QuestionKnowledgeCrossRef
 import com.recollect.model.Tier
@@ -54,12 +55,14 @@ class EntryRepositoryTest {
     private class Fixture {
         val stores = InMemoryStores()
         val knowledgePointDao = FakeKnowledgePointDao(stores)
+        val knowledgeCategoryDao = FakeKnowledgeCategoryDao(stores)
         val questionDao = FakeQuestionDao(stores)
         val crossRefDao = FakeCrossRefDao(stores)
 
         fun repository(clock: Clock) = RoomEntryRepository(
             transactionRunner = RollbackTransactionRunner(stores),
             knowledgePointDao = knowledgePointDao,
+            knowledgeCategoryDao = knowledgeCategoryDao,
             questionDao = questionDao,
             crossRefDao = crossRefDao,
             clock = clock,
@@ -175,6 +178,11 @@ class EntryRepositoryTest {
     @Test
     fun `summaries resolve tag names in number order`() = runBlocking {
         val fixture = Fixture()
+        fixture.stores.knowledgeCategories["cat-chinese"] = KnowledgeCategory(
+            id = "cat-chinese",
+            name = "语文",
+            createdAt = Instant.parse("2026-11-19T00:00:00Z"),
+        )
         fixture.addKnowledgePoint("kp-1", 1, "分数")
         fixture.addKnowledgePoint("kp-2", 2, "几何")
         val repository = fixture.repository(clock)
@@ -191,6 +199,7 @@ class EntryRepositoryTest {
 
         assertEquals("T-1", summary.questionNumber)
         assertEquals("1-P12", summary.sourcePage)
+        assertEquals("语文", summary.subjectName, "学科取编号最小的知识点分类")
         assertEquals(listOf("分数", "几何"), summary.knowledgeNames)
     }
 

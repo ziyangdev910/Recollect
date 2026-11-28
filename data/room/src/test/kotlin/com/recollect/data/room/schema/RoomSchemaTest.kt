@@ -22,7 +22,7 @@ class RoomSchemaTest {
 
     private val database: Map<String, JsonValue> by lazy {
         val dir = System.getProperty("room.schema.dir")?.let(::File) ?: File("schemas")
-        val file = dir.resolve("com.recollect.data.room.RecollectDatabase/17.json")
+        val file = dir.resolve("com.recollect.data.room.RecollectDatabase/19.json")
         assertTrue(
             file.isFile,
             "Room schema 未生成：${file.absolutePath}。需要 @Database(exportSchema = true) 与 KSP room.schemaLocation。",
@@ -39,7 +39,7 @@ class RoomSchemaTest {
 
     @Test
     fun schemaMatchesDataModel() {
-        assertEquals(17, database.required("version").asInt(), "schema 版本")
+        assertEquals(19, database.required("version").asInt(), "schema 版本")
 
         assertEquals(
             setOf(
@@ -311,11 +311,12 @@ class RoomSchemaTest {
                 "id" to Column("TEXT", true),
                 "name" to Column("TEXT", true),
                 "createdAt" to Column("INTEGER", true),
+                "categoryId" to Column("TEXT", true),
             ),
             primaryKey = listOf("id"),
             autoGenerate = false,
             indices = mapOf(
-                "index_source_tag_name" to IndexSpec(listOf("name"), unique = true),
+                "index_source_tag_categoryId_name" to IndexSpec(listOf("categoryId", "name"), unique = true),
             ),
         )
 

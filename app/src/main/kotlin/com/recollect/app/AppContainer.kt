@@ -169,15 +169,19 @@ class AppContainer(context: Context) {
     }
 
     val knowledgePointRepository: KnowledgePointRepository by lazy {
-        RoomKnowledgePointRepository(database.knowledgePointDao())
+        RoomKnowledgePointRepository(
+            knowledgePointDao = database.knowledgePointDao(),
+            categoryDao = database.knowledgeCategoryDao(),
+        )
     }
 
-    /** 知识点分类（知识点之上一层，可增删改，schema v13）。 */
+    /** 知识点分类（知识点与题目来源共用，可增删改，schema v13）。 */
     val knowledgeCategoryRepository: KnowledgeCategoryRepository by lazy {
         RoomKnowledgeCategoryRepository(
             transactionRunner = RoomTransactionRunner(database),
             categoryDao = database.knowledgeCategoryDao(),
             knowledgePointDao = database.knowledgePointDao(),
+            sourceTagDao = database.sourceTagDao(),
             clock = clock,
         )
     }
@@ -196,12 +200,15 @@ class AppContainer(context: Context) {
         )
     }
 
-    /** 来源标签库（录入页单选来源、标签库增删改查）。 */
+    /** 来源标签库（录入页单选来源、标签库增删改查，来源归属学科，schema v18）。 */
     val sourceTagLibraryRepository: SourceTagLibraryRepository by lazy {
         RoomSourceTagLibraryRepository(
             transactionRunner = RoomTransactionRunner(database),
             sourceTagDao = database.sourceTagDao(),
+            categoryDao = database.knowledgeCategoryDao(),
             questionDao = database.questionDao(),
+            crossRefDao = database.questionKnowledgeCrossRefDao(),
+            knowledgePointDao = database.knowledgePointDao(),
             clock = clock,
         )
     }
@@ -261,6 +268,7 @@ class AppContainer(context: Context) {
         RoomEntryRepository(
             transactionRunner = RoomTransactionRunner(database),
             knowledgePointDao = database.knowledgePointDao(),
+            knowledgeCategoryDao = database.knowledgeCategoryDao(),
             questionDao = database.questionDao(),
             crossRefDao = database.questionKnowledgeCrossRefDao(),
             clock = clock,
