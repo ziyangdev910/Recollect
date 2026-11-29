@@ -81,8 +81,9 @@ internal data class HomeCategory(
 /**
  * 首页（2026-11-27 用户要求，按 reference/MainWindow.png 重做）。
  *
- * 知识点分类作为错题本排成三列卡片网格；底部胶囊栏固定「录入 / 打印计划 / 扫描回读」。
- * 设置、复习进度、知识点与分类管理等入口收进顶部「更多」菜单（由 `AppRoot` 渲染）。
+ * 知识点分类作为错题本排成三列卡片网格；底部胶囊栏固定「打印计划 / 扫描回读」。
+ * 题目录入只在学科错题本内进行（2026-11-29 用户要求，删除首页「录入题目」入口）。
+ * 设置、复习进度、知识点与分类管理等入口收进左侧抽屉（由 `AppRoot` 渲染）。
  *
  * 长按分类卡片直接进入编辑态：卡片轻微抖动、可拖动改变顺序，右上角出现「编辑封面」笔按钮
  * 与「删除分类」红叉按钮；不再弹出长按菜单，点击顶栏「完成」退出编辑态（2026-11-27 用户要求）。
@@ -98,13 +99,12 @@ internal fun HomeScreen(
     onDeleteCategory: (HomeCategory) -> Unit,
     onOpenNotebook: (categoryId: String?, name: String) -> Unit,
     onAddCategory: () -> Unit,
-    onCreateQuestion: () -> Unit,
     onCreatePlan: () -> Unit,
     onScan: () -> Unit,
-    /** 首次演示用：报告「录入」按钮的位置，供黑底蒙层聚焦。 */
-    onRecordButtonBounds: (Rect) -> Unit = {},
-    /** 首次演示：高亮「录入」按钮（底部栏始终可见，无需滚动）。 */
-    focusRecordButton: Boolean = false,
+    /** 首次演示用：报告各分类卡片的屏幕位置，供黑底蒙层聚焦。 */
+    onCategoryBounds: (categoryId: String, rect: Rect) -> Unit = { _, _ -> },
+    /** 首次演示：高亮某个分类卡片（题目录入改为从错题本进入）。 */
+    focusCategoryId: String? = null,
     /** 首次演示用：报告「打印计划」按钮的位置，供黑底蒙层聚焦。 */
     onPlanButtonBounds: (Rect) -> Unit = {},
     /** 首次演示：高亮「打印计划」按钮。 */
@@ -246,11 +246,16 @@ internal fun HomeScreen(
                         subtitle = "${category.questionCount} 题",
                         toneIndex = categoryTone(category),
                         iconRes = categoryIcon(category),
-                        modifier = Modifier.combinedClickable(
-                            onClick = { onOpenNotebook(category.id, category.name) },
-                            // 长按直接进入编辑态（抖动 + 拖拽 + 卡片操作按钮），不再弹菜单。
-                            onLongClick = { onEditingChange(true) },
-                        ),
+                        highlighted = category.id == focusCategoryId,
+                        modifier = Modifier
+                            .onGloballyPositioned {
+                                onCategoryBounds(category.id, it.boundsInRoot())
+                            }
+                            .combinedClickable(
+                                onClick = { onOpenNotebook(category.id, category.name) },
+                                // 长按直接进入编辑态（抖动 + 拖拽 + 卡片操作按钮），不再弹菜单。
+                                onLongClick = { onEditingChange(true) },
+                            ),
                     )
                 }
             }
@@ -285,11 +290,8 @@ internal fun HomeScreen(
                 // 底部留白略大于顶部：部分设备导航栏透明不占位或使用手势导航，
                 // 胶囊若贴得太近会压在手势触发区上，操作时容易误触。
                 .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 32.dp),
-            onCreateQuestion = onCreateQuestion,
             onCreatePlan = onCreatePlan,
             onScan = onScan,
-            onRecordButtonBounds = onRecordButtonBounds,
-            focusRecordButton = focusRecordButton,
             onPlanButtonBounds = onPlanButtonBounds,
             focusPlanButton = focusPlanButton,
             onScanButtonBounds = onScanButtonBounds,
@@ -556,6 +558,8 @@ private fun NotebookCard(
     modifier: Modifier = Modifier,
     outlined: Boolean = false,
     contentTopPadding: Dp = 12.dp,
+    /** 首次演示：用主色描边突出当前需要点击的卡片。 */
+    highlighted: Boolean = false,
 ) {
     val dark = isSystemInDarkTheme()
     val tone = notebookTone(toneIndex, dark)
@@ -570,8 +574,12 @@ private fun NotebookCard(
         color = if (outlined) colors.surfaceContainerLow else tone.container,
         contentColor = tone.content,
         border = BorderStroke(
-            1.dp,
-            if (outlined) colors.outlineVariant else tone.content.copy(alpha = 0.08f),
+            if (highlighted) 2.dp else 1.dp,
+            when {
+                highlighted -> colors.primary
+                outlined -> colors.outlineVariant
+                else -> tone.content.copy(alpha = 0.08f)
+            },
         ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -649,15 +657,12 @@ private fun NotebookPlaceholder(toneIndex: Int) {
     )
 }
 
-/** 底部胶囊栏：「录入题目 | 打印计划 | 扫描回读」。 */
+/** 底部胶囊栏：「打印计划 | 扫描回读」。题目录入统一从学科错题本进入（2026-11-29 用户要求）。 */
 @Composable
 private fun HomeBottomBar(
     modifier: Modifier,
-    onCreateQuestion: () -> Unit,
     onCreatePlan: () -> Unit,
     onScan: () -> Unit,
-    onRecordButtonBounds: (Rect) -> Unit,
-    focusRecordButton: Boolean,
     onPlanButtonBounds: (Rect) -> Unit,
     focusPlanButton: Boolean,
     onScanButtonBounds: (Rect) -> Unit,
@@ -675,14 +680,6 @@ private fun HomeBottomBar(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PillAction(
-                iconRes = R.drawable.ic_home_entry,
-                label = "录入题目",
-                onClick = onCreateQuestion,
-                highlighted = focusRecordButton,
-                modifier = Modifier.onGloballyPositioned { onRecordButtonBounds(it.boundsInRoot()) },
-            )
-            PillDivider()
             PillAction(
                 iconRes = R.drawable.ic_home_plan,
                 label = "打印计划",

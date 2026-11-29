@@ -34,7 +34,6 @@ data class QuestionEditPrefill(
 
 /** 录入页中首次演示会逐段聚焦的位置。 */
 enum class QuestionEditTourTarget {
-    SUBJECT,
     SOURCE,
     PAGE_CODE,
     NUMBER,

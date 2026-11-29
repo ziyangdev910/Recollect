@@ -60,8 +60,9 @@ class DemoBankAssetTest {
         assertEquals(
             listOf(
                 DemoTourStop.WELCOME,
-                DemoTourStop.HOME_RECORD,
-                DemoTourStop.FORM_SUBJECT,
+                DemoTourStop.OVERVIEW,
+                DemoTourStop.HOME_NOTEBOOK,
+                DemoTourStop.ENTRY_RECORD,
                 DemoTourStop.FORM_SOURCE,
                 DemoTourStop.FORM_PAGE_CODE,
                 DemoTourStop.FORM_NUMBER,
@@ -82,15 +83,17 @@ class DemoBankAssetTest {
         )
         assertNull(DemoTourStop.DRAWER_DAILY_MINUTES.next())
         assertEquals(DemoTourStop.HOME_DRAWER, DemoTourStop.CONFIRM.next())
-        assertEquals(DemoTourStop.HOME_RECORD, DemoTourStop.WELCOME.next())
+        assertEquals(DemoTourStop.OVERVIEW, DemoTourStop.WELCOME.next())
+        assertEquals(DemoTourStop.HOME_NOTEBOOK, DemoTourStop.OVERVIEW.next())
+        assertEquals(DemoTarget.OVERVIEW, DemoTourStop.OVERVIEW.target)
         assertEquals("欢迎使用拾知！", DemoTourStop.WELCOME.title)
         assertEquals(
-            listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 4, 4, 5, 6, 6, 6),
+            listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 3, 4, 5, 5, 5),
             stops.map { it.stage.number },
         )
-        assertEquals("第 1 / 6 步", DemoTourStop.FORM_NUMBER.stage.progressLabel)
-        assertEquals("第 5 / 6 步", DemoTourStop.CONFIRM.stage.progressLabel)
-        assertEquals("第 6 / 6 步", DemoTourStop.HOME_DRAWER.stage.progressLabel)
+        assertEquals("第 1 / 5 步", DemoTourStop.FORM_NUMBER.stage.progressLabel)
+        assertEquals("第 4 / 5 步", DemoTourStop.CONFIRM.stage.progressLabel)
+        assertEquals("第 5 / 5 步", DemoTourStop.HOME_DRAWER.stage.progressLabel)
         // 确认页仍在等待用户提交；最后的抽屉介绍才提供「开始使用」。
         assertEquals(DemoStopMode.FINISH, DemoTourStop.CONFIRM.mode)
         assertEquals(DemoStopMode.FINISH, DemoTourStop.DRAWER_DAILY_MINUTES.mode)

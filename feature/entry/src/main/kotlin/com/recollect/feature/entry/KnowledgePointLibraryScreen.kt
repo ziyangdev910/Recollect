@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,9 +44,10 @@ import com.recollect.data.room.repository.KnowledgePointTag
 import kotlinx.coroutines.launch
 
 /**
- * 知识点标签库（app.md「KnowledgePoints」）：分类筛选、编号/名称列表、新增、编辑、删除。
+ * 知识点标签库：名称列表、新增、编辑、删除。
  *
- * 每个知识点就是一个标签，必须归属一个分类；分类本身也可增删改（2026-11-23 用户要求）。
+ * 每个知识点就是一个标签，必须归属一个学科；打开时由 [categoryId] 固定学科范围
+ *（2026-11-29 用户要求删除顶部学科筛选，管理页只显示当前学科的标签）。
  * 删除前确认，仍被未归档题目引用的标签不可删除（D-12）。
  * 页面只与 [KnowledgePointLibraryViewModel] 交互，不直接访问 Room/Context（R-03）。
  */
@@ -54,39 +55,22 @@ import kotlinx.coroutines.launch
 fun KnowledgePointLibraryScreen(
     viewModel: KnowledgePointLibraryViewModel,
     modifier: Modifier = Modifier,
-    /** 打开时默认选中的分类；null 表示「全部」。从具体科目的错题本录入时预选该科目。 */
-    initialCategoryId: String? = null,
+    /** 只显示该学科的知识点；null 表示显示全部（独立页面无学科上下文时）。 */
+    categoryId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) { viewModel.refresh() }
 
-    var selectedCategoryId by remember(initialCategoryId) { mutableStateOf(initialCategoryId) }
-    val filterRowState = rememberLazyListState()
     var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
 
     val tags = (viewModel.state as? UiState.Content)?.data?.tags.orEmpty()
     val categories = (viewModel.state as? UiState.Content)?.data?.categories.orEmpty()
+    val categoryName = categories.firstOrNull { it.id == categoryId }?.name
 
-    // 分类被删除或改名后，失效的筛选回到「全部」；数据尚未读到时保留打开时的默认分类。
-    LaunchedEffect(categories, viewModel.state) {
-        if (viewModel.state is UiState.Content &&
-            selectedCategoryId != null && categories.none { it.id == selectedCategoryId }
-        ) {
-            selectedCategoryId = null
-        }
-    }
-
-    val filtered = remember(tags, selectedCategoryId) {
+    val filtered = remember(tags, categoryId) {
         tags.filter { tag ->
-            selectedCategoryId == null || tag.categoryId == selectedCategoryId
+            categoryId == null || tag.categoryId == categoryId
         }
-    }
-
-    // 默认选中的分类可能排在筛选行靠后位置：数据读入后把它滚到可见处。
-    LaunchedEffect(categories, initialCategoryId) {
-        val target = initialCategoryId ?: return@LaunchedEffect
-        val index = categories.indexOfFirst { it.id == target }
-        if (index >= 0) filterRowState.scrollToItem(index)
     }
 
     Column(
@@ -96,20 +80,14 @@ fun KnowledgePointLibraryScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 分类筛选选项卡：位于「共 N 个标签」与「新增知识点」按钮之上。
-        KnowledgeCategoryFilterRow(
-            categories = categories,
-            selectedCategoryId = selectedCategoryId,
-            onSelect = { selectedCategoryId = it },
-            state = filterRowState,
-        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            categoryName?.let { SubjectCapsule(name = it) }
             Text(
-                text = "共 ${filtered.size} 个标签",
+                text = "共 ${filtered.size} 个知识点",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
@@ -144,7 +122,7 @@ fun KnowledgePointLibraryScreen(
                         if (tags.isEmpty()) {
                             "标签库为空。点击「新增知识点」创建第一个知识点标签。"
                         } else {
-                            "当前筛选下没有匹配的标签。"
+                            "当前学科下暂无知识点。"
                         },
                     )
                 } else {
@@ -178,35 +156,46 @@ fun KnowledgePointLibraryScreen(
     when (val current = dialog) {
         null -> Unit
         LibraryDialog.Add -> KnowledgePointDialog(
-            title = "新增知识点",
+            title = if (categoryName != null) "新增${categoryName}知识点" else "新增知识点",
             initialName = "",
-            initialCategoryId = selectedCategoryId,
+            initialCategoryId = categoryId,
+            lockCategory = categoryId != null,
             categories = categories,
             confirmLabel = "创建",
             errorMessage = viewModel.actionError,
             onDismiss = { dialog = null },
-            onConfirm = { name, categoryId ->
+            onConfirm = { name, targetCategoryId ->
                 scope.launch {
-                    if (viewModel.add(name, categoryId)) dialog = null
+                    if (viewModel.add(name, targetCategoryId)) dialog = null
                 }
             },
         )
-        is LibraryDialog.Edit -> KnowledgePointDialog(
-            title = "编辑标签 #${current.tag.number}",
-            initialName = current.tag.name,
-            initialCategoryId = current.tag.categoryId,
-            categories = categories,
-            confirmLabel = "保存",
-            errorMessage = viewModel.actionError,
-            onDismiss = { dialog = null },
-            onConfirm = { name, categoryId ->
-                scope.launch {
-                    if (viewModel.update(current.tag.id, name, categoryId)) dialog = null
-                }
-            },
-        )
+        is LibraryDialog.Edit -> {
+            // 编辑弹窗同样带上学科，例如「编辑数学知识点」。
+            val editSubjectName = categoryName
+                ?: categories.firstOrNull { it.id == current.tag.categoryId }?.name
+            KnowledgePointDialog(
+                title = if (editSubjectName != null) {
+                    "编辑${editSubjectName}知识点"
+                } else {
+                    "编辑知识点"
+                },
+                initialName = current.tag.name,
+                initialCategoryId = categoryId ?: current.tag.categoryId,
+                lockCategory = categoryId != null,
+                categories = categories,
+                confirmLabel = "保存",
+                errorMessage = viewModel.actionError,
+                onDismiss = { dialog = null },
+                onConfirm = { name, targetCategoryId ->
+                    scope.launch {
+                        if (viewModel.update(current.tag.id, name, targetCategoryId)) dialog = null
+                    }
+                },
+            )
+        }
         is LibraryDialog.Delete -> RecollectDialog(
-            title = "删除标签 #${current.tag.number}",
+            title = "删除知识点 「${current.tag.name}」",
             onDismissRequest = { dialog = null },
             actions = {
                 RecollectDialogAction(text = "取消", onClick = { dialog = null })
@@ -222,8 +211,7 @@ fun KnowledgePointLibraryScreen(
             },
         ) {
             Text(
-                "确定删除「${current.tag.name}」吗？删除后编号不再复用；" +
-                    "若该标签仍被题目引用，将无法删除。",
+                "确定删除知识点「${current.tag.name}」吗？",
             )
             viewModel.actionError?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error)
@@ -243,8 +231,8 @@ fun KnowledgePointLibraryScreen(
 fun KnowledgePointManagerDialog(
     viewModel: KnowledgePointLibraryViewModel,
     onDismiss: () -> Unit,
-    /** 打开时默认选中的分类；null 表示不预选（显示全部条目），默认值由调用方决定。 */
-    initialCategoryId: String? = null,
+    /** 只显示该学科的知识点；由录入抽屉传入当前错题本的学科。 */
+    categoryId: String? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -266,7 +254,7 @@ fun KnowledgePointManagerDialog(
                 KnowledgePointLibraryScreen(
                     viewModel = viewModel,
                     modifier = Modifier.weight(1f),
-                    initialCategoryId = initialCategoryId,
+                    categoryId = categoryId,
                 )
             }
         }
@@ -289,11 +277,11 @@ private fun TagRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("#${tag.number}  ${tag.name}", style = MaterialTheme.typography.bodyLarge)
+                Text(tag.name, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = buildString {
-                        append(categoryName)
-                        append(" · ")
+                        // append(categoryName)
+                        // append(" · ")
                         append(
                             if (tag.linkedQuestionCount > 0) {
                                 "关联 ${tag.linkedQuestionCount} 道题，不能删除"
@@ -330,9 +318,10 @@ private fun TagRow(
 }
 
 /**
- * 新增/编辑知识点对话框：名称 + 分类必选（2026-11-23 用户要求）。
+ * 新增/编辑知识点对话框：名称 + 学科。
  *
- * 没有分类时无法保存，提示先到首页「添加分类」创建分类。
+ * 从固定学科的「管理知识点...」进入时，[lockCategory] 为 true，学科不可切换，
+ * 只显示当前学科；独立页面（无固定学科）仍可选择学科。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -340,6 +329,7 @@ private fun KnowledgePointDialog(
     title: String,
     initialName: String,
     initialCategoryId: String?,
+    lockCategory: Boolean,
     categories: List<KnowledgeCategoryItem>,
     confirmLabel: String,
     errorMessage: String?,
@@ -347,9 +337,11 @@ private fun KnowledgePointDialog(
     onConfirm: (String, String) -> Unit,
 ) {
     var name by remember { mutableStateOf(initialName) }
-    var categoryId by remember {
+    var selectedCategoryId by remember(initialCategoryId, lockCategory, categories) {
         mutableStateOf(initialCategoryId ?: categories.firstOrNull()?.id)
     }
+    // 固定学科时直接使用打开时的学科，忽略选择状态。
+    val effectiveCategoryId = if (lockCategory) initialCategoryId else selectedCategoryId
     RecollectDialog(
         title = title,
         onDismissRequest = onDismiss,
@@ -358,42 +350,61 @@ private fun KnowledgePointDialog(
             RecollectDialogAction(text = "取消", onClick = onDismiss)
             RecollectDialogAction(
                 text = confirmLabel,
-                enabled = name.isNotBlank() && categoryId != null && categories.isNotEmpty(),
-                onClick = { categoryId?.let { onConfirm(name, it) } },
+                enabled = name.isNotBlank() && effectiveCategoryId != null && categories.isNotEmpty(),
+                onClick = { effectiveCategoryId?.let { onConfirm(name, it) } },
             )
         },
     ) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("标签名称") },
+            label = { Text("知识点名称") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("分类（必选）", style = MaterialTheme.typography.titleSmall)
-        if (categories.isEmpty()) {
-            Text(
-                "暂无分类。请先到首页「添加分类」创建分类，再新增知识点。",
-                color = MaterialTheme.colorScheme.error,
-            )
-        } else {
-            FlowRow(
-                // 2026-11-28 用户要求：缩小分类列表的卡片间距。
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                categories.forEach { category ->
-                    FilterChip(
-                        selected = category.id == categoryId,
-                        onClick = { categoryId = category.id },
-                        label = { Text(category.name) },
-                    )
+        if (!lockCategory) {
+            Text("分类（必选）", style = MaterialTheme.typography.titleSmall)
+            if (categories.isEmpty()) {
+                Text(
+                    "暂无分类。请先到首页「添加分类」创建分类，再新增知识点。",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                FlowRow(
+                    // 2026-11-28 用户要求：缩小分类列表的卡片间距。
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    categories.forEach { category ->
+                        FilterChip(
+                            selected = category.id == selectedCategoryId,
+                            onClick = { selectedCategoryId = category.id },
+                            label = { Text(category.name) },
+                        )
+                    }
                 }
             }
         }
         errorMessage?.let { message ->
             Text(message, color = MaterialTheme.colorScheme.error)
         }
+    }
+}
+
+/** 管理页条目计数前的学科胶囊标签。 */
+@Composable
+internal fun SubjectCapsule(name: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            maxLines = 1,
+        )
     }
 }
 

@@ -48,7 +48,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +78,10 @@ fun EntryScreen(
     onEditQuestion: (String) -> Unit,
     /** 当前错题本对应的知识点分类；null 表示「全部错题」。 */
     categoryId: String? = null,
+    /** 首次演示用：报告底部「录入」按钮的位置，供黑底蒙层聚焦。 */
+    onRecordButtonBounds: (Rect) -> Unit = {},
+    /** 首次演示：高亮底部「录入」按钮。 */
+    focusRecordButton: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     // 从编辑页返回时复用同一 ViewModel 与 LazyListState；仅在首次进入或保存后刷新列表。
@@ -267,6 +274,8 @@ fun EntryScreen(
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             onCreateQuestion = onCreateQuestion,
+            onRecordButtonBounds = onRecordButtonBounds,
+            focusRecordButton = focusRecordButton,
         )
     }
 
@@ -654,6 +663,8 @@ private fun NoMatch(
 private fun EntryBottomBar(
     modifier: Modifier,
     onCreateQuestion: () -> Unit,
+    onRecordButtonBounds: (Rect) -> Unit,
+    focusRecordButton: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -671,6 +682,10 @@ private fun EntryBottomBar(
                 iconRes = R.drawable.ic_add,
                 label = "录入",
                 onClick = onCreateQuestion,
+                highlighted = focusRecordButton,
+                modifier = Modifier.onGloballyPositioned {
+                    onRecordButtonBounds(it.boundsInRoot())
+                },
             )
         }
     }
@@ -682,7 +697,13 @@ private fun EntryPillAction(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
 ) {
+    val tint = if (highlighted) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     Row(
         modifier = modifier
             .clip(CircleShape)
@@ -694,13 +715,13 @@ private fun EntryPillAction(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = tint,
             modifier = Modifier.size(18.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = tint,
             maxLines = 1,
         )
     }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
@@ -51,9 +50,10 @@ import com.recollect.data.room.repository.SourceTagItem
 import kotlinx.coroutines.launch
 
 /**
- * 题目来源标签库（2026-11-22 用户要求）：学科筛选、名称列表、新增、编辑、删除。
+ * 题目来源标签库：名称列表、新增、编辑、删除。
  *
- * 录入题目时来源以单选标签填写；每个来源必须归属一个学科（复用知识点分类，2026-11-28 用户要求），
+ * 打开时由 [categoryId] 固定学科范围（2026-11-29 用户要求删除顶部学科筛选，
+ * 管理页只显示当前学科下的来源）。每个来源仍必须归属一个学科（复用知识点分类），
  * 删除前确认，仍被未归档题目引用的标签不可删除。
  * 页面只与 [SourceTagLibraryViewModel] 交互，不直接访问 Room/Context（R-03）。
  */
@@ -61,39 +61,22 @@ import kotlinx.coroutines.launch
 fun SourceTagLibraryScreen(
     viewModel: SourceTagLibraryViewModel,
     modifier: Modifier = Modifier,
-    /** 打开时默认选中的学科；null 表示「全部」。从具体学科的错题本录入时预选该学科。 */
-    initialCategoryId: String? = null,
+    /** 只显示该学科的来源；null 表示显示全部（独立页面无学科上下文时）。 */
+    categoryId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) { viewModel.refresh() }
 
-    var selectedCategoryId by remember(initialCategoryId) { mutableStateOf(initialCategoryId) }
-    val filterRowState = rememberLazyListState()
     var dialog by remember { mutableStateOf<SourceDialog?>(null) }
 
     val content = viewModel.state as? UiState.Content
     val tags = content?.data?.tags.orEmpty()
     val categories = content?.data?.categories.orEmpty()
+    val categoryName = categories.firstOrNull { it.id == categoryId }?.name
 
-    // 学科被删除后，失效的筛选回到「全部」；数据尚未读到时保留打开时的默认学科。
-    LaunchedEffect(categories, viewModel.state) {
-        if (viewModel.state is UiState.Content &&
-            selectedCategoryId != null && categories.none { it.id == selectedCategoryId }
-        ) {
-            selectedCategoryId = null
-        }
-    }
-
-    // 默认选中的学科可能排在筛选行靠后位置：数据读入后把它滚到可见处。
-    LaunchedEffect(categories, initialCategoryId) {
-        val target = initialCategoryId ?: return@LaunchedEffect
-        val index = categories.indexOfFirst { it.id == target }
-        if (index >= 0) filterRowState.scrollToItem(index)
-    }
-
-    val filtered = remember(tags, selectedCategoryId) {
+    val filtered = remember(tags, categoryId) {
         tags.filter { tag ->
-            selectedCategoryId == null || tag.categoryId == selectedCategoryId
+            categoryId == null || tag.categoryId == categoryId
         }
     }
 
@@ -103,18 +86,12 @@ fun SourceTagLibraryScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 学科筛选选项卡：与「知识点」页一致（2026-11-28 用户要求）。
-        KnowledgeCategoryFilterRow(
-            categories = categories,
-            selectedCategoryId = selectedCategoryId,
-            onSelect = { selectedCategoryId = it },
-            state = filterRowState,
-        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            categoryName?.let { SubjectCapsule(name = it) }
             Text(
                 text = "共 ${filtered.size} 个来源",
                 style = MaterialTheme.typography.titleSmall,
@@ -151,7 +128,7 @@ fun SourceTagLibraryScreen(
                         if (tags.isEmpty()) {
                             "来源标签库为空。点击「新增来源」创建第一个来源标签。"
                         } else {
-                            "当前学科下没有匹配的来源。"
+                            "当前学科下暂无来源。"
                         },
                     )
                 } else {
@@ -187,28 +164,30 @@ fun SourceTagLibraryScreen(
         SourceDialog.Add -> SourceTagDialog(
             title = "新增来源",
             initialName = "",
-            initialCategoryId = selectedCategoryId,
+            initialCategoryId = categoryId,
+            lockCategory = categoryId != null,
             categories = categories,
             confirmLabel = "创建",
             errorMessage = viewModel.actionError,
             onDismiss = { dialog = null },
-            onConfirm = { name, categoryId ->
+            onConfirm = { name, targetCategoryId ->
                 scope.launch {
-                    if (viewModel.add(name, categoryId)) dialog = null
+                    if (viewModel.add(name, targetCategoryId)) dialog = null
                 }
             },
         )
         is SourceDialog.Edit -> SourceTagDialog(
             title = "编辑来源",
             initialName = current.tag.name,
-            initialCategoryId = current.tag.categoryId,
+            initialCategoryId = categoryId ?: current.tag.categoryId,
+            lockCategory = categoryId != null,
             categories = categories,
             confirmLabel = "保存",
             errorMessage = viewModel.actionError,
             onDismiss = { dialog = null },
-            onConfirm = { name, categoryId ->
+            onConfirm = { name, targetCategoryId ->
                 scope.launch {
-                    if (viewModel.update(current.tag.id, name, categoryId)) dialog = null
+                    if (viewModel.update(current.tag.id, name, targetCategoryId)) dialog = null
                 }
             },
         )
@@ -228,7 +207,7 @@ fun SourceTagLibraryScreen(
                 )
             },
         ) {
-            Text("确定删除「${current.tag.name}」吗？若该来源仍被题目引用，将无法删除。")
+            Text("确定删除「${current.tag.name}」吗？")
             viewModel.actionError?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error)
             }
@@ -246,8 +225,8 @@ fun SourceTagLibraryScreen(
 fun SourceTagManagerDialog(
     viewModel: SourceTagLibraryViewModel,
     onDismiss: () -> Unit,
-    /** 打开时默认选中的学科；null 表示不预选（显示全部条目），默认值由调用方决定。 */
-    initialCategoryId: String? = null,
+    /** 只显示该学科的来源；由录入抽屉传入当前错题本的学科。 */
+    categoryId: String? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -269,7 +248,7 @@ fun SourceTagManagerDialog(
                 SourceTagLibraryScreen(
                     viewModel = viewModel,
                     modifier = Modifier.weight(1f),
-                    initialCategoryId = initialCategoryId,
+                    categoryId = categoryId,
                 )
             }
         }
@@ -330,9 +309,10 @@ private fun SourceTagRow(
 }
 
 /**
- * 新增/编辑来源对话框：名称 + 学科必选（2026-11-28 用户要求，与新增知识点一致）。
+ * 新增/编辑来源对话框：名称 + 学科。
  *
- * 没有学科时无法保存，提示先到首页「添加分类」创建学科。
+ * 从固定学科的「管理来源...」进入时，[lockCategory] 为 true，学科不可切换；
+ * 独立页面（无固定学科）仍可选择学科。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -340,6 +320,7 @@ private fun SourceTagDialog(
     title: String,
     initialName: String,
     initialCategoryId: String?,
+    lockCategory: Boolean,
     categories: List<KnowledgeCategoryItem>,
     confirmLabel: String,
     errorMessage: String?,
@@ -347,10 +328,14 @@ private fun SourceTagDialog(
     onConfirm: (String, String) -> Unit,
 ) {
     var name by remember { mutableStateOf(initialName) }
-    var categoryId by remember {
+    var selectedCategoryId by remember(initialCategoryId, lockCategory, categories) {
         mutableStateOf(initialCategoryId ?: categories.firstOrNull()?.id)
     }
-    val categoryName = categoryId?.let { id -> categories.firstOrNull { it.id == id }?.name }
+    // 固定学科时直接使用打开时的学科，忽略选择状态。
+    val effectiveCategoryId = if (lockCategory) initialCategoryId else selectedCategoryId
+    val categoryName = effectiveCategoryId?.let { id ->
+        categories.firstOrNull { it.id == id }?.name
+    }
     RecollectDialog(
         title = title,
         onDismissRequest = onDismiss,
@@ -359,8 +344,10 @@ private fun SourceTagDialog(
             RecollectDialogAction(text = "取消", onClick = onDismiss)
             RecollectDialogAction(
                 text = confirmLabel,
-                enabled = name.isNotBlank() && categoryId != null && categories.isNotEmpty(),
-                onClick = { categoryId?.let { onConfirm(name, it) } },
+                enabled = name.isNotBlank() &&
+                    effectiveCategoryId != null &&
+                    categories.isNotEmpty(),
+                onClick = { effectiveCategoryId?.let { onConfirm(name, it) } },
             )
         },
     ) {
@@ -393,24 +380,26 @@ private fun SourceTagDialog(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text("学科（必选）", style = MaterialTheme.typography.titleSmall)
-        if (categories.isEmpty()) {
-            Text(
-                "暂无学科。请先到首页「添加分类」创建学科，再新增来源。",
-                color = MaterialTheme.colorScheme.error,
-            )
-        } else {
-            FlowRow(
-                // 与新增知识点弹窗一致：分类候选卡片间距收紧。
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                categories.forEach { category ->
-                    FilterChip(
-                        selected = category.id == categoryId,
-                        onClick = { categoryId = category.id },
-                        label = { Text(category.name) },
-                    )
+        if (!lockCategory) {
+            Text("学科（必选）", style = MaterialTheme.typography.titleSmall)
+            if (categories.isEmpty()) {
+                Text(
+                    "暂无学科。请先到首页「添加分类」创建学科，再新增来源。",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                FlowRow(
+                    // 与新增知识点弹窗一致：分类候选卡片间距收紧。
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    categories.forEach { category ->
+                        FilterChip(
+                            selected = category.id == selectedCategoryId,
+                            onClick = { selectedCategoryId = category.id },
+                            label = { Text(category.name) },
+                        )
+                    }
                 }
             }
         }

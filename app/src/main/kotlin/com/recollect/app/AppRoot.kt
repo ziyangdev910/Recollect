@@ -527,7 +527,9 @@ fun AppRoot(
     // 黑底蒙层的聚焦窗口：欢迎卡不挖洞；确认步覆盖整块内容区，其余聚焦真实控件。
     val demoTourSpotlight: Rect? = when (val state = demoTourState) {
         is DemoTourState.Running -> when (state.stop.target) {
-            DemoTarget.WELCOME -> null
+            DemoTarget.WELCOME,
+            DemoTarget.OVERVIEW,
+            -> null
             // 提交成功后整页压暗，只保留顶部说明条与「开始使用」，不再留内容区镂空。
             DemoTarget.CONFIRM_CONTENT -> if (demoConfirmSubmitted) {
                 null
@@ -803,26 +805,17 @@ fun AppRoot(
                                 }
                             },
                             onOpenNotebook = { categoryId, name ->
+                                // 首次演示：从首页打开「数学」错题本后，聚焦底部的「录入」。
+                                if (demoStop == DemoTourStop.HOME_NOTEBOOK &&
+                                    categoryId == DEMO_CATEGORY_ID
+                                ) {
+                                    setDemoStop(DemoTourStop.ENTRY_RECORD)
+                                }
                                 navigator.push(
                                     AppRoute.Entry(categoryId = categoryId, categoryName = name),
                                 )
                             },
                             onAddCategory = { navigator.push(AppRoute.CategoryCreate()) },
-                            onCreateQuestion = {
-                                // 首次演示：用户点中「录入」后，把聚焦切到预填好的表单。
-                                if (demoStop == DemoTourStop.HOME_RECORD) {
-                                    setDemoStop(DemoTourStop.FORM_SUBJECT)
-                                }
-                                // 从首页进入：不填科目默认值；保存成功后进入全部错题页。
-                                homeEditing = false
-                                openEntryDrawer(
-                                    EntryDrawerRequest(
-                                        questionId = null,
-                                        fromHome = true,
-                                        subjectCategoryId = null,
-                                    ),
-                                )
-                            },
                             onCreatePlan = {
                                 // 首次演示：第 2 步等待用户在首页点击「打印计划」。
                                 if (demoStop == DemoTourStop.HOME_PLAN) {
@@ -841,11 +834,18 @@ fun AppRoot(
                                     navigator.push(AppRoute.Scan)
                                 }
                             },
-                            onRecordButtonBounds = {
-                                if (demoTourActive) reportDemoTarget(DemoTarget.HOME_RECORD, it)
+                            onCategoryBounds = { categoryId, rect ->
+                                if (demoTourActive && categoryId == DEMO_CATEGORY_ID) {
+                                    reportDemoTarget(DemoTarget.HOME_CATEGORY, rect)
+                                }
                             },
-                            focusRecordButton = demoTourActive &&
-                                demoStop == DemoTourStop.HOME_RECORD,
+                            focusCategoryId = if (demoTourActive &&
+                                demoStop == DemoTourStop.HOME_NOTEBOOK
+                            ) {
+                                DEMO_CATEGORY_ID
+                            } else {
+                                null
+                            },
                             onPlanButtonBounds = {
                                 if (demoTourActive) reportDemoTarget(DemoTarget.HOME_PLAN, it)
                             },
@@ -870,11 +870,14 @@ fun AppRoot(
                                 listState = entryListState,
                                 categoryId = route.categoryId,
                                 onCreateQuestion = {
-                                    // 从某个知识分类的错题本进入时，科目预填为当前分类。
+                                    // 首次演示：在错题本底部点「录入」后，聚焦到表单的来源。
+                                    if (demoStop == DemoTourStop.ENTRY_RECORD) {
+                                        setDemoStop(DemoTourStop.FORM_SOURCE)
+                                    }
+                                    // 题目只在学科错题本内录入：科目固定为当前错题本的学科。
                                     openEntryDrawer(
                                         EntryDrawerRequest(
                                             questionId = null,
-                                            fromHome = false,
                                             subjectCategoryId = route.categoryId,
                                         ),
                                     )
@@ -883,11 +886,17 @@ fun AppRoot(
                                     openEntryDrawer(
                                         EntryDrawerRequest(
                                             questionId = questionId,
-                                            fromHome = false,
                                             subjectCategoryId = null,
                                         ),
                                     )
                                 },
+                                onRecordButtonBounds = {
+                                    if (demoTourActive) {
+                                        reportDemoTarget(DemoTarget.ENTRY_RECORD, it)
+                                    }
+                                },
+                                focusRecordButton = demoTourActive &&
+                                    demoStop == DemoTourStop.ENTRY_RECORD,
                             )
                         }
 
@@ -1149,7 +1158,6 @@ fun AppRoot(
                             },
                             tourFocus = if (demoTourActive) {
                                 when (demoStop) {
-                                    DemoTourStop.FORM_SUBJECT -> QuestionEditTourTarget.SUBJECT
                                     DemoTourStop.FORM_SOURCE -> QuestionEditTourTarget.SOURCE
                                     DemoTourStop.FORM_PAGE_CODE -> QuestionEditTourTarget.PAGE_CODE
                                     DemoTourStop.FORM_NUMBER -> QuestionEditTourTarget.NUMBER
@@ -1165,7 +1173,6 @@ fun AppRoot(
                                 if (demoTourActive) {
                                     reportDemoTarget(
                                         when (target) {
-                                            QuestionEditTourTarget.SUBJECT -> DemoTarget.FORM_SUBJECT
                                             QuestionEditTourTarget.SOURCE -> DemoTarget.FORM_SOURCE
                                             QuestionEditTourTarget.PAGE_CODE -> DemoTarget.FORM_PAGE_CODE
                                             QuestionEditTourTarget.NUMBER -> DemoTarget.FORM_NUMBER
@@ -1177,17 +1184,10 @@ fun AppRoot(
                                     )
                                 }
                             },
-                            // 科目颜色与主页卡片一致：优先使用分类封面底色，
-                            // 旧分类按名称派生同款底色。
-                            subjectToneIndex = { category ->
-                                category.coverTone
-                                    ?.takeIf { it in 0 until NOTEBOOK_TONE_COUNT }
-                                    ?: defaultToneFor(category.name)
-                            },
                             onDismiss = closeEntryDrawer,
-                            onSaved = { savedNotebook ->
+                            onSaved = {
                                 // 首次演示：保存后回到首页，由用户点击底部「打印计划」继续第 2 步
-                                // （题库页已不再提供「打印」入口，2026-11-28 用户要求）。
+                                // （错题本页已不再提供「打印」入口，2026-11-28 用户要求）。
                                 val demoContinues = demoTourActive &&
                                     demoStop == DemoTourStop.FORM_SAVE
                                 if (demoContinues) {
@@ -1195,29 +1195,14 @@ fun AppRoot(
                                     // 首页一直处于组合中、路由未变化不会自动重读，手动失效让题数立即更新。
                                     homeRefreshKey++
                                 }
-                                // 两种入口都先提示保存成功（绿色对勾 +「保存成功」）。
                                 showSaveSuccessToast(printContext)
                                 // 静默更新题库列表数据，但不重置滚动位置。
                                 entryViewModel.markNeedsRefresh()
                                 drawerScope.launch { entryViewModel.refreshIfNeeded() }
                                 closeEntryDrawer()
-                                if (request.fromHome) {
-                                    if (demoContinues) {
-                                        navigator.resetTo(AppRoute.Home)
-                                    } else {
-                                        // 从首页进入：保存后进入该题所属科目的错题本；
-                                        // 无法解析科目时回退全部错题页。返回键回到首页。
-                                        navigator.push(
-                                            if (savedNotebook != null) {
-                                                AppRoute.Entry(
-                                                    categoryId = savedNotebook.categoryId,
-                                                    categoryName = savedNotebook.categoryName,
-                                                )
-                                            } else {
-                                                AppRoute.Entry()
-                                            },
-                                        )
-                                    }
+                                // 正常从错题本录入/编辑都留在原错题本页；只有演示需要回到首页继续。
+                                if (demoContinues) {
+                                    navigator.resetTo(AppRoute.Home)
                                 }
                             },
                         )
@@ -1328,15 +1313,16 @@ fun AppRoot(
  * 底部「录入 / 编辑题目」抽屉的打开请求（2026-11-28 用户要求）。
  *
  * - [questionId] 为 null 表示新建，否则编辑该题；
- * - [subjectCategoryId] 只用于新建：从某个知识分类错题本进入时预填科目，
- *   从首页「录入题目」进入时为 null（不填科目默认值）；
- * - [fromHome] 表示从首页进入，保存成功后进入全部错题页（返回键回到首页）。
+ * - [subjectCategoryId] 只用于新建：题目只在学科错题本内录入，
+ *   科目固定为当前错题本的学科（2026-11-29 用户要求，抽屉不再提供科目选择）。
  */
 private data class EntryDrawerRequest(
     val questionId: String?,
-    val fromHome: Boolean,
     val subjectCategoryId: String? = null,
 )
+
+/** 首次演示进入的学科错题本（默认分类「数学」）。 */
+private const val DEMO_CATEGORY_ID = "cat-math"
 
 /** 导入文件选择的 MIME 过滤：json 优先，同时容纳被文件管理器标成文本/二进制的 json。 */
 private val IMPORT_MIME_TYPES = arrayOf(

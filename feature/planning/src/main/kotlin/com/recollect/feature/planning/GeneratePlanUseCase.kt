@@ -272,7 +272,7 @@ class GeneratePlanUseCase(
         const val MAX_KNOWLEDGE_LINES = 4
         const val MAX_ATTACHMENTS = 3
         const val KNOWLEDGE_NAME_FONT_MM = 3.2
-        const val EMPTY_PLAN_MESSAGE = "当前没有需要复习的题目；先录入题目和知识点，再来生成计划。"
+        const val EMPTY_PLAN_MESSAGE = "当前没有需要复习的题目；若为异常情形，请检查计划日期是否为将来日期。"
         const val NO_PRINTABLE_ITEM_MESSAGE = "本计划没有可打印的题目；请按下方提示调整后重试。"
         const val KNOWLEDGE_TEXT_OVERFLOW_MESSAGE =
             "本题知识点名称超过 4 行，右上区域将截断；请减少本题关联的知识点，或缩短知识点描述（不要拆分题目）。"

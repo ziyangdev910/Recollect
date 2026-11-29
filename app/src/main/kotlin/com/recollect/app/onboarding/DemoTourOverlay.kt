@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -121,14 +122,17 @@ internal fun DemoTourOverlay(
             secondaryLabel = "跳过演示",
             onSecondary = onSkip,
         )
-        is DemoTourState.Running -> if (state.stop == DemoTourStop.WELCOME) {
-            WelcomeOverlay(
+        is DemoTourState.Running -> when (state.stop) {
+            DemoTourStop.WELCOME -> WelcomeOverlay(
                 onStart = onNext,
                 onSkip = onSkip,
                 showDataNotice = preserveDataNotice,
             )
-        } else {
-            RunningOverlay(
+            DemoTourStop.OVERVIEW -> OverviewOverlay(
+                onNext = onNext,
+                onSkip = onSkip,
+            )
+            else -> RunningOverlay(
                 state = state,
                 spotlight = spotlight,
                 contentTopPx = contentTopPx,
@@ -220,6 +224,127 @@ private fun WelcomeOverlay(
     }
 }
 
+/**
+ * 开始第一步之前的简介卡：核心调度算法 + 完整复习流程图。
+ *
+ * 与欢迎卡一样居中显示，不挖空真实控件；「开始操作」进入第 1 步「打开错题本」。
+ */
+@Composable
+private fun OverviewOverlay(
+    onNext: () -> Unit,
+    onSkip: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ScrimColor)
+                .pointerInput(Unit) { detectTapGestures { } },
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 22.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = CardColor,
+            border = BorderStroke(1.dp, CardBorderColor),
+            shadowElevation = 12.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = DemoTourStop.OVERVIEW.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PrimaryText,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = DemoTourStop.OVERVIEW.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SecondaryText,
+                    lineHeight = 17.sp,
+                )
+                Text(
+                    text = "完整复习流程",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                FlowStep(number = "1", title = "录入题目")
+                FlowArrow()
+                FlowStep(number = "2", title = "生成并打印计划")
+                FlowArrow()
+                FlowStep(number = "3", title = "扫描回读")
+                FlowArrow()
+                FlowStep(number = "4", title = "确认识别结果")
+                Text(
+                    text = "↻ 完成一轮后更新知识点掌握度，按新掌握度生成下一轮计划。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MutedText,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "跳过演示",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedText,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onSkip)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    PrimaryButton("开始操作", onClick = onNext)
+                }
+            }
+        }
+    }
+}
+
+/** 流程图中的一步：编号圆点 + 步骤名称。 */
+@Composable
+private fun FlowStep(number: String, title: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .background(Accent.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall,
+                color = Accent,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodySmall,
+            color = PrimaryText,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** 流程图中的向下箭头。 */
+@Composable
+private fun FlowArrow() {
+    Text(
+        text = "↓",
+        style = MaterialTheme.typography.labelSmall,
+        color = Accent.copy(alpha = 0.65f),
+        modifier = Modifier.padding(start = 6.dp),
+    )
+}
+
 @Composable
 private fun RunningOverlay(
     state: DemoTourState.Running,
@@ -238,20 +363,20 @@ private fun RunningOverlay(
     val holeRadiusPx = spotlight?.let { hole ->
         with(density) {
             when (state.stop.target) {
+                // 表单里的紧凑输入框使用 12dp 圆角。
                 DemoTarget.FORM_NUMBER,
                 DemoTarget.FORM_PAGE_CODE,
                 DemoTarget.FORM_MINUTES,
-                -> 6.dp.toPx()
+                -> 12.dp.toPx()
 
-                DemoTarget.HOME_RECORD,
-                DemoTarget.HOME_PLAN,
-                -> 14.dp.toPx()
-                // 科目选择行与录入页卡片一致使用 10dp 圆角。
-                DemoTarget.FORM_SUBJECT -> 10.dp.toPx()
-                // 来源与知识点使用与确认结果一致的直角边框。
+                // 首页分类卡片使用 large 形状（18dp）。
+                DemoTarget.HOME_CATEGORY -> 18.dp.toPx()
+
+                // 来源/知识点选择卡片使用主题 medium 圆角（14dp）；
+                // 知识点高亮覆盖卡片与展开的选项，外圈同样取 14dp。
                 DemoTarget.FORM_SOURCE,
                 DemoTarget.FORM_KNOWLEDGE,
-                -> 0f
+                -> 14.dp.toPx()
 
                 // 扫描页快门是 16dp 圆角的方块，不再用胶囊圆角。
                 DemoTarget.SCAN_SHEET -> 16.dp.toPx()

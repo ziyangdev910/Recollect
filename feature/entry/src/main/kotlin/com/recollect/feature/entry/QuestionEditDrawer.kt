@@ -4,11 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -63,18 +63,17 @@ import com.recollect.data.room.repository.EntryDraft
 import com.recollect.data.room.repository.EntrySummary
 import com.recollect.data.room.repository.KnowledgeCategoryItem
 import com.recollect.data.room.repository.KnowledgePointTag
-import com.recollect.data.room.repository.formatSourcePage
 import kotlinx.coroutines.launch
 
 /**
  * 「录入题目 / 编辑题目」底部抽屉（2026-11-28 用户要求）。
  *
  * 相对于原独立路由，改为吸附在页面底部、盖住悬浮胶囊栏的抽屉：
- * 顶部实时预览题目卡片，下方依次是「科目 / 来源 / 第X页 · 第Y题 · 复习时长 / 知识点」，
+ * 顶部实时预览题目卡片，下方依次是「来源 / 第X页 · 第Y题 · 复习时长 / 知识点」，
  * 每个选择行被点开时在其下方就地展开选项；「取消 / 保存」胶囊悬浮在底部中间。
  *
- * 科目只是知识点分类的筛选入口，不单独持久化；题目所属分类仍由关联知识点推导。
- * 从某个知识分类错题本进入新建时，由调用方通过 [initialSubjectCategoryId] 预填科目。
+ * 题目只在学科错题本内录入，科目固定为当前错题本的学科，抽屉不再提供科目选择
+ *（2026-11-29 用户要求）；科目仅用于筛选知识点与来源，不单独持久化。
  * 编辑既有题目复用同一抽屉，回填全部字段并在保存后覆盖原题。
  */
 @Composable
@@ -87,12 +86,8 @@ fun QuestionEditDrawer(
     prefill: QuestionEditPrefill? = null,
     tourFocus: QuestionEditTourTarget? = null,
     onTourTarget: (QuestionEditTourTarget, Rect) -> Unit = { _, _ -> },
-    subjectToneIndex: (KnowledgeCategoryItem) -> Int = { category ->
-        category.coverTone?.takeIf { it in 0 until NOTEBOOK_TONE_COUNT }
-            ?: category.name.hashCode().mod(NOTEBOOK_TONE_COUNT)
-    },
     onDismiss: () -> Unit,
-    /** 保存成功后回调题目所属科目；调用方据此进入对应科目的错题本。 */
+    /** 保存成功后回调题目所属科目；调用方据此刷新列表（演示时回到首页继续）。 */
     onSaved: (QuestionSavedNotebook?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -151,7 +146,6 @@ fun QuestionEditDrawer(
                     initialSubjectCategoryId = initialSubjectCategoryId,
                     tourFocus = tourFocus,
                     onTourTarget = onTourTarget,
-                    subjectToneIndex = subjectToneIndex,
                     onDismiss = onDismiss,
                     onSaved = onSaved,
                 )
@@ -174,7 +168,7 @@ private fun DrawerMessage(content: @Composable () -> Unit) {
 }
 
 /** 抽屉内当前展开的选择行；同一时刻只展开一个，保持抽屉紧凑。 */
-private enum class DrawerSection { NONE, SUBJECT, SOURCE, KNOWLEDGE }
+private enum class DrawerSection { NONE, SOURCE, KNOWLEDGE }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -186,14 +180,12 @@ private fun QuestionDrawerForm(
     initialSubjectCategoryId: String?,
     tourFocus: QuestionEditTourTarget?,
     onTourTarget: (QuestionEditTourTarget, Rect) -> Unit,
-    subjectToneIndex: (KnowledgeCategoryItem) -> Int,
     onDismiss: () -> Unit,
     onSaved: (QuestionSavedNotebook?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
 
-    val subjectRequester = remember { BringIntoViewRequester() }
     val numberRequester = remember { BringIntoViewRequester() }
     val pageCodeRequester = remember { BringIntoViewRequester() }
     val minutesRequester = remember { BringIntoViewRequester() }
@@ -272,12 +264,15 @@ private fun QuestionDrawerForm(
     val filteredKnowledgeTags = knowledgeTags.filter {
         selectedSubjectId == null || it.categoryId == selectedSubjectId
     }
-    // 选择科目后只列该学科下的来源（2026-11-28 用户要求，与知识点一致）。
+    // 来源只列当前错题本学科下的标签；科目固定，不再随用户切换。
+    // 编辑旧题时若已选来源属于其他学科，仍保留在列表中，避免选中项凭空消失。
     val filteredSourceTags = sourceTags.filter {
-        selectedSubjectId == null || it.categoryId == selectedSubjectId
+        selectedSubjectId == null || it.categoryId == selectedSubjectId || it.id == selectedSourceId
     }
     val selectedSubject = knowledgeCategories.firstOrNull { it.id == selectedSubjectId }
-    val dark = isSystemInDarkTheme()
+    // 「试卷」是固定的虚拟来源：未选任何来源标签时默认选中它，保存时仍写空来源。
+    val paperSelected = selectedSourceId == null && legacySourceName.isBlank()
+    val selectedSourceChipLabel = selectedSourceDisplayName.ifBlank { "试卷" }
 
     fun applyDefaultCodeForSource(hasSource: Boolean) {
         if (content.questionId == null && !pageCodeTouched) {
@@ -290,34 +285,9 @@ private fun QuestionDrawerForm(
         }
     }
 
-    fun selectSubject(category: KnowledgeCategoryItem?) {
-        selectedSubjectId = category?.id
-        if (category != null) {
-            // 科目切换后只保留该分类下的知识点，避免表单里留下当前列表看不到的关联。
-            val allowed = knowledgeTags
-                .filter { it.categoryId == category.id }
-                .mapTo(HashSet()) { it.id }
-            selectedIds.retainAll(allowed)
-            selectionLimitReached = false
-            // 来源同样按学科过滤：已选来源不属于新学科时清空，避免留下列表里看不到的来源。
-            val allowedSources = sourceTags
-                .filter { it.categoryId == category.id }
-                .mapTo(HashSet()) { it.id }
-            if (selectedSourceId != null && selectedSourceId !in allowedSources) {
-                selectedSourceId = null
-                applyDefaultCodeForSource(hasSource = false)
-            }
-        }
-        expandedSection = DrawerSection.NONE
-    }
-
     // 首次演示：聚焦到某个选择行时自动展开它的选项，并滚动到可见位置。
     LaunchedEffect(tourFocus) {
         when (tourFocus) {
-            QuestionEditTourTarget.SUBJECT -> {
-                expandedSection = DrawerSection.SUBJECT
-                subjectRequester.bringIntoView()
-            }
             QuestionEditTourTarget.SOURCE -> {
                 expandedSection = DrawerSection.SOURCE
                 sourceRequester.bringIntoView()
@@ -395,155 +365,149 @@ private fun QuestionDrawerForm(
                     ),
                 )
 
-                // 科目与来源并排；点开任一选择框时，选项在整行下方展开。
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top,
+                // 来源：整行卡片；标签下以同字号同颜色提示可填写的来源类型，
+                // 当前来源以圆角胶囊显示在标签右侧（2026-11-29 用户要求）。
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(sourceRequester)
+                        // 演示时把展开的来源卡片与选项一起纳入高亮区域。
+                        .onGloballyPositioned {
+                            onTourTarget(QuestionEditTourTarget.SOURCE, it.boundsInRoot())
+                        },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SelectorRow(
-                        label = "选择科目",
-                        value = selectedSubject?.name ?: "未选择",
-                        stacked = true,
-                        container = selectedSubject?.let {
-                            notebookTone(subjectToneIndex(it), dark).container
-                        },
-                        contentColor = selectedSubject?.let {
-                            notebookTone(subjectToneIndex(it), dark).content
-                        },
-                        expanded = expandedSection == DrawerSection.SUBJECT,
-                        // 科目名通常较短；来源与「管理来源」需要更多横向空间。
-                        modifier = Modifier
-                            .weight(0.8f)
-                            .bringIntoViewRequester(subjectRequester)
-                            .onGloballyPositioned {
-                                onTourTarget(QuestionEditTourTarget.SUBJECT, it.boundsInRoot())
-                            },
+                    SelectorCard(
                         onClick = {
-                            expandedSection = if (expandedSection == DrawerSection.SUBJECT) {
+                            expandedSection = if (expandedSection == DrawerSection.SOURCE) {
                                 DrawerSection.NONE
                             } else {
-                                DrawerSection.SUBJECT
+                                DrawerSection.SOURCE
                             }
                         },
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .bringIntoViewRequester(sourceRequester)
-                            .onGloballyPositioned {
-                                onTourTarget(QuestionEditTourTarget.SOURCE, it.boundsInRoot())
-                            },
                     ) {
-                        SelectorRow(
-                            label = "选择来源",
-                            // 未选来源时题目按试卷口径展示，字段本身也明确提示这一点。
-                            value = selectedSourceDisplayName.ifBlank { "未选择（来自试卷）" },
-                            stacked = true,
-                            expanded = expandedSection == DrawerSection.SOURCE,
-                            onClick = {
-                                expandedSection = if (expandedSection == DrawerSection.SOURCE) {
-                                    DrawerSection.NONE
-                                } else {
-                                    DrawerSection.SOURCE
-                                }
-                            },
-                            action = {
-                                CompactManageButton(
-                                    label = "管理来源...",
-                                    onClick = { showSourceManager = true },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "选择来源",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurface.copy(alpha = 0.72f),
                                 )
-                            },
-                        )
-                    }
-                }
-
-                // 科目选项：不再提供「全部科目」；再次点击已选科目即清除筛选。
-                if (expandedSection == DrawerSection.SUBJECT) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        knowledgeCategories.forEach { category ->
-                            val selected = category.id == selectedSubjectId
-                            val tone = notebookTone(subjectToneIndex(category), dark)
-                            OptionCard(
-                                label = category.name,
-                                selected = selected,
-                                container = tone.container,
-                                contentColor = tone.content,
-                                onClick = {
-                                    if (selected) {
-                                        selectSubject(null)
-                                    } else {
-                                        selectSubject(category)
-                                    }
-                                },
+                                Text(
+                                    text = "(试卷、教辅等)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurface.copy(alpha = 0.72f),
+                                )
+                            }
+                            SelectionChipCard(
+                                name = selectedSourceChipLabel,
+                                container = colors.primaryContainer,
+                                contentColor = colors.onPrimaryContainer,
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            ExpandIndicator(expanded = expandedSection == DrawerSection.SOURCE)
                         }
                     }
-                }
 
-                // 来源选项：整行展开；单选，再次点击已选标签可取消。
-                if (expandedSection == DrawerSection.SOURCE) {
-                    val hasLegacyChip = legacySourceName.isNotBlank() &&
-                        sourceTags.none { it.name == legacySourceName }
-                    if (sourceTags.isEmpty() && !hasLegacyChip) {
-                        Text(
-                            text = "来源标签库为空。可先添加标签，再回来选择。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
-                        )
-                    } else if (filteredSourceTags.isEmpty() && !hasLegacyChip) {
-                        Text(
-                            text = "当前科目下暂无来源，可切换其他科目或新增来源。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                    // 来源选项：单选且不允许取消，只允许从一个来源切换到另一个。
+                    if (expandedSection == DrawerSection.SOURCE) {
+                        val hasLegacyChip = legacySourceName.isNotBlank() &&
+                            sourceTags.none { it.name == legacySourceName }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            filteredSourceTags.forEach { tag ->
+                            FlowRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                // 固定来源「试卷」排在所有学科来源首位、默认选中，且不能删除。
                                 OptionCard(
-                                    label = formatSourceDisplayName(
-                                        categoryNameOf(tag.categoryId),
-                                        tag.name,
-                                    ),
-                                    selected = tag.id == selectedSourceId,
-                                    container = if (tag.id == selectedSourceId) {
+                                    label = "试卷",
+                                    selected = paperSelected,
+                                    container = if (paperSelected) {
                                         colors.primaryContainer
                                     } else {
                                         colors.surfaceContainerLow
                                     },
-                                    contentColor = if (tag.id == selectedSourceId) {
+                                    contentColor = if (paperSelected) {
                                         colors.onPrimaryContainer
                                     } else {
                                         colors.onSurface
                                     },
                                     onClick = {
-                                        val deselect = tag.id == selectedSourceId
-                                        selectedSourceId = if (deselect) null else tag.id
-                                        legacySourceName = ""
-                                        applyDefaultCodeForSource(hasSource = !deselect)
+                                        if (!paperSelected) {
+                                            selectedSourceId = null
+                                            legacySourceName = ""
+                                            applyDefaultCodeForSource(hasSource = false)
+                                        }
                                         expandedSection = DrawerSection.NONE
                                     },
                                 )
+                                filteredSourceTags.forEach { tag ->
+                                    val selected = tag.id == selectedSourceId
+                                    OptionCard(
+                                        label = formatSourceDisplayName(
+                                            categoryNameOf(tag.categoryId),
+                                            tag.name,
+                                        ),
+                                        selected = selected,
+                                        container = if (selected) {
+                                            colors.primaryContainer
+                                        } else {
+                                            colors.surfaceContainerLow
+                                        },
+                                        contentColor = if (selected) {
+                                            colors.onPrimaryContainer
+                                        } else {
+                                            colors.onSurface
+                                        },
+                                        onClick = {
+                                            if (!selected) {
+                                                selectedSourceId = tag.id
+                                                legacySourceName = ""
+                                                applyDefaultCodeForSource(hasSource = true)
+                                            }
+                                            expandedSection = DrawerSection.NONE
+                                        },
+                                    )
+                                }
+                                if (hasLegacyChip) {
+                                    val legacySelected = selectedSourceId == null &&
+                                        legacySourceName.isNotBlank()
+                                    OptionCard(
+                                        label = legacySourceName,
+                                        selected = legacySelected,
+                                        container = if (legacySelected) {
+                                            colors.primaryContainer
+                                        } else {
+                                            colors.surfaceContainerLow
+                                        },
+                                        contentColor = if (legacySelected) {
+                                            colors.onPrimaryContainer
+                                        } else {
+                                            colors.onSurface
+                                        },
+                                        onClick = {
+                                            if (!legacySelected) {
+                                                selectedSourceId = null
+                                                applyDefaultCodeForSource(hasSource = true)
+                                            }
+                                            expandedSection = DrawerSection.NONE
+                                        },
+                                    )
+                                }
                             }
-                            if (hasLegacyChip) {
-                                OptionCard(
-                                    label = legacySourceName,
-                                    selected = selectedSourceId == null,
-                                    container = colors.surfaceContainerLow,
-                                    contentColor = colors.onSurface,
-                                    onClick = {
-                                        legacySourceName = ""
-                                        applyDefaultCodeForSource(hasSource = false)
-                                        expandedSection = DrawerSection.NONE
-                                    },
-                                )
-                            }
+                            // 管理按钮只在展开后的列表首行最右侧出现，
+                            // 文本右端与选择卡片右缘对齐（2026-11-29 用户要求）。
+                            CompactManageButton(
+                                label = "管理来源...",
+                                onClick = { showSourceManager = true },
+                            )
                         }
                     }
                 }
@@ -621,10 +585,7 @@ private fun QuestionDrawerForm(
                         },
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SelectorRow(
-                        label = "选择知识点",
-                        value = if (selectedKnowledge.isEmpty()) "未选择" else "",
-                        expanded = expandedSection == DrawerSection.KNOWLEDGE,
+                    SelectorCard(
                         onClick = {
                             expandedSection = if (expandedSection == DrawerSection.KNOWLEDGE) {
                                 DrawerSection.NONE
@@ -632,76 +593,108 @@ private fun QuestionDrawerForm(
                                 DrawerSection.KNOWLEDGE
                             }
                         },
-                        action = {
-                            CompactManageButton(
-                                label = "管理知识点...",
-                                onClick = { showKnowledgeManager = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "选择知识点",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurface.copy(alpha = 0.72f),
                             )
-                        },
-                        content = if (selectedKnowledge.isEmpty()) {
-                            null
-                        } else {
-                            {
+                            if (selectedKnowledge.isEmpty()) {
+                                // 未选择时保留占位文字，位置与原「未选择」标签一致。
+                                Text(
+                                    text = "未选择",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(start = 10.dp),
+                                )
+                            } else {
+                                // 已选知识点从原先「未选择」的位置开始，横向紧跟在标签后。
                                 FlowRow(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(start = 10.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     selectedKnowledge.forEach { tag ->
-                                        KnowledgeChipCard(tag.name)
+                                        SelectionChipCard(
+                                            name = tag.name,
+                                            container = colors.secondaryContainer,
+                                            contentColor = colors.onSecondaryContainer,
+                                        )
                                     }
                                 }
                             }
-                        },
-                    )
+                            ExpandIndicator(expanded = expandedSection == DrawerSection.KNOWLEDGE)
+                        }
+                    }
                     if (expandedSection == DrawerSection.KNOWLEDGE) {
-                        when {
-                            knowledgeTags.isEmpty() -> Text(
-                                text = "知识点标签库为空。可先添加标签，再回来关联。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.error,
-                            )
-
-                            filteredKnowledgeTags.isEmpty() -> Text(
-                                text = "当前科目下暂无知识点，可切换其他科目。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-
-                            else -> FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                filteredKnowledgeTags.forEach { tag ->
-                                    val selected = tag.id in selectedIds
-                                    OptionCard(
-                                        label = tag.name,
-                                        selected = selected,
-                                        container = if (selected) {
-                                            colors.secondaryContainer
-                                        } else {
-                                            colors.surfaceContainerLow
-                                        },
-                                        contentColor = if (selected) {
-                                            colors.onSecondaryContainer
-                                        } else {
-                                            colors.onSurface
-                                        },
-                                        onClick = {
-                                            if (selected) {
-                                                selectedIds.remove(tag.id)
-                                                selectionLimitReached = false
-                                            } else if (
-                                                selectedIds.size < EntryDraft.MAX_KNOWLEDGE_POINTS
-                                            ) {
-                                                selectedIds.add(tag.id)
-                                                selectionLimitReached = false
-                                            } else {
-                                                selectionLimitReached = true
-                                            }
-                                        },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                when {
+                                    knowledgeTags.isEmpty() -> Text(
+                                        text = "知识点为空，先点击「管理知识点...」新增知识点，再回来关联。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.error,
                                     )
+
+                                    filteredKnowledgeTags.isEmpty() -> Text(
+                                        text = "当前学科下暂无知识点，点击「管理知识点...」新增。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+
+                                    else -> FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        filteredKnowledgeTags.forEach { tag ->
+                                            val selected = tag.id in selectedIds
+                                            OptionCard(
+                                                label = tag.name,
+                                                selected = selected,
+                                                container = if (selected) {
+                                                    colors.secondaryContainer
+                                                } else {
+                                                    colors.surfaceContainerLow
+                                                },
+                                                contentColor = if (selected) {
+                                                    colors.onSecondaryContainer
+                                                } else {
+                                                    colors.onSurface
+                                                },
+                                                onClick = {
+                                                    if (selected) {
+                                                        selectedIds.remove(tag.id)
+                                                        selectionLimitReached = false
+                                                    } else if (
+                                                        selectedIds.size < EntryDraft.MAX_KNOWLEDGE_POINTS
+                                                    ) {
+                                                        selectedIds.add(tag.id)
+                                                        selectionLimitReached = false
+                                                    } else {
+                                                        selectionLimitReached = true
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                            // 管理按钮只在展开后的列表首行最右侧出现。
+                            CompactManageButton(
+                                label = "管理知识点...",
+                                onClick = { showKnowledgeManager = true },
+                            )
                         }
                         Text(
                             text = "已选 ${selectedIds.size} / ${EntryDraft.MAX_KNOWLEDGE_POINTS}",
@@ -787,9 +780,8 @@ private fun QuestionDrawerForm(
     if (showSourceManager) {
         SourceTagManagerDialog(
             viewModel = sourceTagViewModel,
-            // 已选科目时默认选中该科目；未选科目时默认选中学科列表中的第一个
-            //（2026-11-28 用户要求，取代此前未选科目时显示全部的做法）。
-            initialCategoryId = selectedSubjectId ?: knowledgeCategories.firstOrNull()?.id,
+            // 管理页固定只显示当前错题本的学科；无法解析当前学科时退回第一个学科。
+            categoryId = selectedSubjectId ?: knowledgeCategories.firstOrNull()?.id,
             onDismiss = {
                 showSourceManager = false
                 // 窗口内可能新增/编辑/删除来源：关闭时同步最新候选，已填表单保持不变。
@@ -821,9 +813,8 @@ private fun QuestionDrawerForm(
     if (showKnowledgeManager) {
         KnowledgePointManagerDialog(
             viewModel = knowledgePointViewModel,
-            // 已选科目时默认选中该科目；未选科目时默认选中学科列表中的第一个
-            //（2026-11-28 用户要求，取代此前未选科目时显示全部的做法）。
-            initialCategoryId = selectedSubjectId ?: knowledgeCategories.firstOrNull()?.id,
+            // 管理页固定只显示当前错题本的学科；无法解析当前学科时退回第一个学科。
+            categoryId = selectedSubjectId ?: knowledgeCategories.firstOrNull()?.id,
             onDismiss = {
                 showKnowledgeManager = false
                 val managerState = knowledgePointViewModel.state
@@ -873,96 +864,57 @@ private fun resolveInitialSubject(
 }
 
 /** 选择行：左侧为字段名，右侧为当前值或已选小卡片，末尾是展开箭头。 */
+/** 选择卡片：整行圆角描边容器，点按切换展开；内容由调用方排版。 */
 @Composable
-private fun SelectorRow(
-    label: String,
-    value: String,
-    expanded: Boolean,
+private fun SelectorCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    container: Color? = null,
-    contentColor: Color? = null,
-    /** 两栏并排时使用上下结构：字段名与操作在首行，当前值单独一行。 */
-    stacked: Boolean = false,
-    /** 常驻在选择框内、展开箭头左侧的次要操作（如「管理知识点」「管理来源」）。 */
-    action: (@Composable () -> Unit)? = null,
-    content: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val bg = container ?: colors.surfaceContainerLow
-    val fg = contentColor ?: colors.onSurface
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = bg,
-        contentColor = fg,
-        border = BorderStroke(
-            1.dp,
-            if (container != null) fg.copy(alpha = 0.10f) else colors.outlineVariant,
-        ),
+        color = colors.surfaceContainerLow,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (stacked) 12.dp else 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (stacked) 4.dp else 6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = fg.copy(alpha = 0.72f),
-                )
-                if (stacked) {
-                    Spacer(modifier = Modifier.weight(1f))
-                } else {
-                    Spacer(modifier = Modifier.width(10.dp))
-                    if (value.isNotBlank()) {
-                        Text(
-                            text = value,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-                action?.invoke()
-                Icon(
-                    painter = painterResource(R.drawable.ic_expand_more),
-                    contentDescription = if (expanded) "收起" else "展开",
-                    tint = fg.copy(alpha = 0.66f),
-                    modifier = Modifier
-                        .size(18.dp)
-                        .rotate(if (expanded) 180f else 0f),
-                )
-            }
-            if (stacked && value.isNotBlank()) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            content?.invoke()
-        }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
     }
 }
 
-/** 选择框内的次要操作：常驻在展开箭头左侧，点击不触发整行展开。 */
+/** 选择卡片右端的展开箭头；展开后旋转 180°。 */
+@Composable
+private fun ExpandIndicator(expanded: Boolean) {
+    Icon(
+        painter = painterResource(R.drawable.ic_expand_more),
+        contentDescription = if (expanded) "收起" else "展开",
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f),
+        modifier = Modifier
+            .size(18.dp)
+            .rotate(if (expanded) 180f else 0f),
+    )
+}
+
+/** 选择框内的次要操作：展示在展开列表首行最右侧，文本与首行选项胶囊垂直居中。 */
 @Composable
 private fun CompactManageButton(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            // 首行 OptionCard 的上下内边距为 7dp；这里使用相同内边距，
+            // 让两种文本（同为 12sp）的垂直中心落在同一条线上。
+            .padding(start = 8.dp, end = 0.dp, top = 7.dp, bottom = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -974,7 +926,7 @@ private fun CompactManageButton(label: String, onClick: () -> Unit) {
     }
 }
 
-/** 选项小卡片：科目使用分类封面底色，其他选项使用主题色。 */
+/** 选项小卡片：来源使用主色、知识点使用赭石色。 */
 @Composable
 internal fun OptionCard(
     label: String,
@@ -1013,14 +965,17 @@ internal fun OptionCard(
     }
 }
 
-/** 已选知识点在知识点行内的小卡片。 */
+/** 已选项的圆角胶囊：来源与知识点共用同一形状，颜色按类型区分。 */
 @Composable
-private fun KnowledgeChipCard(name: String) {
-    val colors = MaterialTheme.colorScheme
+private fun SelectionChipCard(
+    name: String,
+    container: Color,
+    contentColor: Color,
+) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = colors.secondaryContainer,
-        contentColor = colors.onSecondaryContainer,
+        color = container,
+        contentColor = contentColor,
     ) {
         Text(
             text = name,
