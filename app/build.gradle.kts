@@ -18,6 +18,12 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseKeystore = keystoreProperties.getProperty("storeFile") != null
 
+// release_compile_and_install.bat 传 -PskipReleaseMinify=true 跳过 R8 混淆/压缩与资源裁剪，
+// 便于本地快速安装验证；正式分发构建不传该属性，仍按 proguard-rules.pro 压缩。
+val skipReleaseMinify = providers.gradleProperty("skipReleaseMinify")
+    .map(String::toBoolean)
+    .orElse(false)
+
 android {
     namespace = "org.ziyangdev910.recollect"
     compileSdk = 36
@@ -60,8 +66,10 @@ android {
         }
         release {
             // 代码压缩与资源裁剪：减小 DEX/资源体积；规则见 proguard-rules.pro。
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // 本地安装脚本可通过 -PskipReleaseMinify=true 关闭，不改变正式构建配置。
+            val minify = !skipReleaseMinify.get()
+            isMinifyEnabled = minify
+            isShrinkResources = minify
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
