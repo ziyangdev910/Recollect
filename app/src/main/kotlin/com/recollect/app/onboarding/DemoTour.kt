@@ -104,23 +104,24 @@ internal enum class DemoTourStop(
     HOME_NOTEBOOK(
         stage = DemoTourStage.RECORD,
         title = "第 1 步 · 录入题目",
-        body = "题目都记录在各自的学科错题本里。点击高亮的「数学」错题本，进入后再开始录入。",
+        body = "题目都记录在各自的学科错题本里，进入某个错题本后再录入错题。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.HOME_CATEGORY,
     ),
     ENTRY_RECORD(
         stage = DemoTourStage.RECORD,
         title = "打开录入题目页",
-        body = "点击底部的「录入」按钮，开始录入第一道题。",
+        body = "点击底部的「录入」按钮来录入第一道错题。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.ENTRY_RECORD,
     ),
     FORM_SOURCE(
         stage = DemoTourStage.RECORD,
         title = "选择题目来源",
-        body = "选择来源，以便复习时找到题目在哪本书中或哪张试卷上。示例已选择「数学九年级上册作业本」。",
+        body = "题目来源记录了题目在哪本书中或哪张试卷上，方便学生复习时快速找到原题。",
         mode = DemoStopMode.NEXT,
         target = DemoTarget.FORM_SOURCE,
+        tip = "示例已选择「数学九年级上册作业本」。", 
     ),
     FORM_PAGE_CODE(
         stage = DemoTourStage.RECORD,
@@ -128,6 +129,7 @@ internal enum class DemoTourStop(
         body = "来源为「试卷」时填写这是第几份试卷；来源为其他书籍或教辅时，填写题目所在的页码。",
         mode = DemoStopMode.NEXT,
         target = DemoTarget.FORM_PAGE_CODE,
+        tip = "“第几份试卷”中的数字编号为「试卷索引号」，学生应在录入错题时把此编号写在试卷醒目的位置以便查找。", 
     ),
     FORM_NUMBER(
         stage = DemoTourStage.RECORD,
@@ -139,28 +141,29 @@ internal enum class DemoTourStop(
     FORM_MINUTES(
         stage = DemoTourStage.RECORD,
         title = "填写预估复习时长",
-        body = "预估复习时长帮助拾知合理规划每日复习的题量。",
+        body = "按实际情形估计填写，该数据将帮助拾知合理规划每日的复习题量。",
         mode = DemoStopMode.NEXT,
         target = DemoTarget.FORM_MINUTES,
     ),
     FORM_KNOWLEDGE(
         stage = DemoTourStage.RECORD,
         title = "关联知识点",
-        body = "选择导致本题不会做的，掌握度最差的知识点，可选1-4个。拾知依据知识点掌握程度规划待复习的题目。",
+        body = "选择「导致本题不会做的、掌握度最差的」1-4个知识点。拾知将据此规划本题的复习时机。",
         mode = DemoStopMode.NEXT,
         target = DemoTarget.FORM_KNOWLEDGE,
     ),
     FORM_SAVE(
         stage = DemoTourStage.RECORD,
         title = "完成新错题录入",
-        body = "确认无误后，点击「保存」。保存后会回到首页，我们在那里继续生成并打印计划。",
+        body = "确认填写无误后，点击「保存」按钮。", 
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.FORM_SAVE,
     ),
     HOME_PLAN(
         stage = DemoTourStage.PLAN,
         title = "第 2 步 · 生成并打印计划",
-        body = "点击底部的「打印计划」按钮，让拾知按知识点到期情况生成一份可打印的逐日计划。",
+        body = "保存后回到首页，至此「第 1 步 · 录入题目」完成。接下来，我们在主页生成并打印计划。\n" + 
+               "点击底部的「打印计划」按钮，拾知将按知识点到期情况生成一份可打印的逐日计划PDF文件。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.HOME_PLAN,
     ),
@@ -185,52 +188,56 @@ internal enum class DemoTourStop(
     HOME_SCAN(
         stage = DemoTourStage.SCAN,
         title = "第 3 步 · 扫描回读",
-        body = "分享成功后将自动回到首页。假设你已经按照打印稿完成了复习与填涂，现在点击底部的「扫描回读」按钮进入扫描页。",
+        body = "分享成功后将自动回到首页，至此「第 2 步 · 生成并打印计划」完成。接下来我们对复习结果进行扫描回读。\n" + 
+               "假设你已经按照打印稿完成了复习与填涂，现在点击底部的「扫描回读」按钮进入扫描页。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.HOME_SCAN,
     ),
     SCAN_SHEET(
         stage = DemoTourStage.SCAN,
         title = "扫描演示稿",
-        body = "演示打印稿已经放进取景框，点击下方快门按钮，拍摄并识别这张打印稿。",
+        body = "演示打印稿已经放进取景框，现在点击下方快门按钮，拍摄并识别这张打印稿。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.SCAN_SHEET,
-        tip = "真实使用时，可在此页面逐页拍摄并识别多张打印稿。务必将整张打印稿完整拍入，包括四角的标识！",
+        tip = "真实使用时，可在此页面逐页拍摄并识别多页打印稿。务必「将整张打印稿完整拍入，包括四角的标识」！",
     ),
     SCAN_CONFIRM(
         stage = DemoTourStage.SCAN,
         title = "识别完成",
-        body = "在识别完成后，点击右下角「完成」按钮，进入确认页，逐题校对识别结果是否正确。",
+        body = "扫描完全部打印稿后，点击右下角「完成」按钮",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.SCAN_CONFIRM,
     ),
     CONFIRM(
         stage = DemoTourStage.CONFIRM,
         title = "第 4 步 · 确认识别结果",
-        body = "逐行校对复习反馈与笔记识别结果是否正确，完成后点击“确认”按钮；全部完成后，点击界面右下角的「完成」按钮，系统保存后会自动回到主页。",
+        body = "进入确认页，至此「第 3 步 · 扫描回读」完成。接下来，你需要逐行校对每道题的笔记识别结果与其关联的各知识点的复习反馈是否准确。\n" + 
+               "点击每个知识点右侧的“笔”图标，以修正该知识点的复习反馈结果；可以在文本框内直接编辑该题的笔记识别结果。\n" + 
+               "完成一道题的校对后，请点击该题卡片右下角的“确认”按钮。全部完成后，请点击该界面右下角的「完成」按钮。",
         mode = DemoStopMode.FINISH,
         target = DemoTarget.CONFIRM_CONTENT,
     ),
     HOME_DRAWER(
         stage = DemoTourStage.FEATURES,
         title = "补充 · 认识主页左侧抽屉",
-        body = "一次完整的复习流程就是这样，接下来拾知会按照反馈的知识点掌握度生成下一份复习计划。\n" + 
-                "最后我们来认识一下主页左侧的抽屉栏！\n点击左上角的菜单按钮打开左侧抽屉，复习进度查看、每日复习时长设置、数据备份与恢复等功能都收在这里。",
+        body = "完成后回到主界面，至此「第 4 步 · 确认识别结果」完成，一次完整的复习流程就是这样！\n" + 
+               "接下来，拾知将会根据本次反馈更新各知识点的掌握度，并依此生成下一份复习计划。\n" + 
+               "最后我们来认识一下主页左侧的抽屉栏！点击左上角的菜单按钮打开左侧抽屉，复习进度查看、每日复习时长设置、数据备份与恢复等功能都收在这里。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.HOME_MENU,
     ),
     DRAWER_MENU(
         stage = DemoTourStage.FEATURES,
         title = "抽屉里的常用入口",
-        body = "点击“复习进度”查看每道题的到期时间与掌握度；点击“每日复习时长”来设置每天的复习时间；导入 / 导出数据库用于备份与换机；点击“使用引导”可随时重看演示。",
+        body = "点击“复习进度”，查看复习情况一览、每道题的到期时间与其关联的各知识点掌握度；点击“每日复习时长”来设置每天可用的复习时间；导入 / 导出数据库用于在新机上继续当前复习计划；点击“使用引导”可随时重看使用引导。",
         mode = DemoStopMode.NEXT,
         target = DemoTarget.DRAWER_PANEL,
-        tip = "其中最关键的是「每日复习时长」，它决定打印计划中每天排多少题，建议按自己的节奏设置。",
+        tip = "其中最关键的是「每日复习时长」，它决定计划中每天安排的体谅，建议按自己的节奏实事求是地设置。",
     ),
     DRAWER_DAILY_MINUTES(
         stage = DemoTourStage.FEATURES,
         title = "使用引导结束",
-        body = "现在你已经了解了拾知APP的使用方法，点击「开始使用」完成引导。",
+        body = "现在你已经了解了拾知APP的使用方法。点击「开始使用」结束引导，和拾知一起开启你的个性化复习之旅吧！",
         mode = DemoStopMode.FINISH,
         target = DemoTarget.DRAWER_DAILY_MINUTES,
         tip = "别忘了稍后按照自己的节奏设置「每日复习时长」哦！", 
