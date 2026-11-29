@@ -309,7 +309,8 @@ fun AppRoot(
         PlanPreviewViewModel(
             session = container.planSession,
             clock = container.clock,
-            // 默认日期范围由预览页读取本周计划状态自动决定：本周已完成确认则填入下周。
+            // 默认日期范围由预览页自动决定：优先复用覆盖今天的计划；
+            // 否则本周计划已完成确认时填下周，其余情况填「明天起 7 天」。
             initialStartDate = null,
             initialEndDate = null,
             settingsFactory = { start, end, _ ->
@@ -543,7 +544,7 @@ fun AppRoot(
 
     // 计划页目标要等自动生成完成；尚未就绪时说明条显示等待文案。
     val demoBodyOverride: String? = when {
-        demoStop == DemoTourStop.PLAN_PRINT &&
+        (demoStop == DemoTourStop.PLAN_DATES || demoStop == DemoTourStop.PLAN_PRINT) &&
             planPreviewViewModel.state !is PlanPreviewUiState.Content ->
             "正在按知识点生成计划，请稍候…"
         else -> null
@@ -817,9 +818,9 @@ fun AppRoot(
                             },
                             onAddCategory = { navigator.push(AppRoute.CategoryCreate()) },
                             onCreatePlan = {
-                                // 首次演示：第 2 步等待用户在首页点击「打印计划」。
+                                // 首次演示：第 2 步先聚焦「计划日期」说明，再等用户点「分享 PDF」。
                                 if (demoStop == DemoTourStop.HOME_PLAN) {
-                                    setDemoStop(DemoTourStop.PLAN_PRINT)
+                                    setDemoStop(DemoTourStop.PLAN_DATES)
                                 }
                                 openPlanPreview()
                             },
@@ -962,6 +963,16 @@ fun AppRoot(
                                     reportDemoTarget(DemoTarget.PLAN_PRINT, it)
                                 }
                             },
+                            onDateRangeBounds = {
+                                if (demoTourActive) {
+                                    reportDemoTarget(DemoTarget.PLAN_DATE, it)
+                                }
+                            },
+                            // 说明计划日期的段落锁定该区域，只能看不能点。
+                            dateRangeClickable = !(
+                                demoTourActive &&
+                                    demoStop == DemoTourStop.PLAN_DATES
+                                ),
                         )
 
                         AppRoute.Scan -> {

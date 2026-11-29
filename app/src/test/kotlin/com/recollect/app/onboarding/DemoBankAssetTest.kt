@@ -70,6 +70,7 @@ class DemoBankAssetTest {
                 DemoTourStop.FORM_KNOWLEDGE,
                 DemoTourStop.FORM_SAVE,
                 DemoTourStop.HOME_PLAN,
+                DemoTourStop.PLAN_DATES,
                 DemoTourStop.PLAN_PRINT,
                 DemoTourStop.HOME_SCAN,
                 DemoTourStop.SCAN_SHEET,
@@ -88,7 +89,7 @@ class DemoBankAssetTest {
         assertEquals(DemoTarget.OVERVIEW, DemoTourStop.OVERVIEW.target)
         assertEquals("欢迎使用拾知！", DemoTourStop.WELCOME.title)
         assertEquals(
-            listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 3, 4, 5, 5, 5),
+            listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 5, 5, 5),
             stops.map { it.stage.number },
         )
         assertEquals("第 1 / 5 步", DemoTourStop.FORM_NUMBER.stage.progressLabel)

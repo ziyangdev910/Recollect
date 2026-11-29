@@ -267,6 +267,19 @@ internal class FakePlanDao(private val stores: InMemoryStores) : PlanDao {
             }
             .maxByOrNull { it.createdAt }
 
+    override suspend fun activeCovering(date: LocalDate): Plan? =
+        stores.plans.values
+            .filter {
+                !it.weekStart.isAfter(date) && !it.weekEnd.isBefore(date) &&
+                    it.status in setOf("GENERATED", "PRINTED")
+            }
+            .maxByOrNull { it.createdAt }
+
+    override suspend fun latestCompleted(): Plan? =
+        stores.plans.values
+            .filter { it.status == "COMPLETED" }
+            .maxWithOrNull(compareBy({ it.weekEnd }, { it.createdAt }))
+
     override suspend fun markCompleted(planId: String): Int {
         val plan = stores.plans[planId] ?: return 0
         if (plan.status !in setOf("GENERATED", "PRINTED")) return 0

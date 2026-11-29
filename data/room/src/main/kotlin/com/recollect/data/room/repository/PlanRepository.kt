@@ -28,6 +28,21 @@ interface PlanRepository {
     /** 本周仍可复用的计划（GENERATED/PRINTED）；显式重新生成后旧计划不再返回。 */
     suspend fun activePlan(weekStart: LocalDate, weekEnd: LocalDate): StoredPlan?
 
+    /**
+     * 范围覆盖 [date] 的最新活动计划（GENERATED/PRINTED）。
+     *
+     * 滚动默认范围下，跨天进入「打印计划」页时用它复用同一份计划；
+     * 不含 COMPLETED——完成确认后应开启下一段计划。
+     */
+    suspend fun activePlanCovering(date: LocalDate): StoredPlan?
+
+    /**
+     * 最近结束的已完成计划（COMPLETED）；完成确认后用于从它结束日的次日计算下一段默认范围。
+     *
+     * 不存在时为 null。
+     */
+    suspend fun latestCompletedPlan(): StoredPlan?
+
     suspend fun findPlan(planId: String): StoredPlan?
 
     /** 计划页面的可打印快照；按页码升序。 */
@@ -179,6 +194,12 @@ class RoomPlanRepository(
 
     override suspend fun activePlan(weekStart: LocalDate, weekEnd: LocalDate): StoredPlan? =
         planDao.activeForWeek(weekStart, weekEnd)?.toStoredPlan()
+
+    override suspend fun activePlanCovering(date: LocalDate): StoredPlan? =
+        planDao.activeCovering(date)?.toStoredPlan()
+
+    override suspend fun latestCompletedPlan(): StoredPlan? =
+        planDao.latestCompleted()?.toStoredPlan()
 
     override suspend fun findPlan(planId: String): StoredPlan? =
         planDao.byId(planId)?.toStoredPlan()

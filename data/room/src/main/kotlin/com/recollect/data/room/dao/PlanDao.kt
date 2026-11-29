@@ -30,6 +30,30 @@ interface PlanDao {
     )
     suspend fun activeForWeek(weekStart: LocalDate, weekEnd: LocalDate): Plan?
 
+    /**
+     * 范围覆盖 [date] 的最新活动计划；用于滚动默认范围下跨天进入时复用同一份计划。
+     *
+     * 只取 GENERATED/PRINTED：COMPLETED（完成确认）应开启下一段计划，不再复用。
+     */
+    @Query(
+        "SELECT * FROM plan " +
+            "WHERE weekStart <= :date AND weekEnd >= :date " +
+            "AND status IN ('GENERATED', 'PRINTED') " +
+            "ORDER BY createdAt DESC LIMIT 1",
+    )
+    suspend fun activeCovering(date: LocalDate): Plan?
+
+    /**
+     * 最近结束的已完成计划（COMPLETED）；用于完成确认后从它结束日的次日开启下一段。
+     *
+     * 按 `weekEnd` 降序，同日按 `createdAt` 取最新。
+     */
+    @Query(
+        "SELECT * FROM plan WHERE status = 'COMPLETED' " +
+            "ORDER BY weekEnd DESC, createdAt DESC LIMIT 1",
+    )
+    suspend fun latestCompleted(): Plan?
+
     /** 只在尚未结束时迁移为 COMPLETED；返回受影响行数（0 表示计划已替代/已完成）。 */
     @Query(
         "UPDATE plan SET status = 'COMPLETED' " +

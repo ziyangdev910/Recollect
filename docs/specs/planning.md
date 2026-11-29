@@ -75,8 +75,8 @@ data class PlanPreviewDeferred(
 )
 
 data class PlanningSettings(
-    val planStartDate: LocalDate,          // 默认：今天所在自然周的周一（currentWeekSettings）
-    val planEndDate: LocalDate,            // 默认：planStartDate + 6
+    val planStartDate: LocalDate,          // 默认：明天（defaultPlanSettings，2026-11-29 用户要求）
+    val planEndDate: LocalDate,            // 默认：planStartDate + 6（共 7 天）
     val dailyAvailableMinutes: Map<LocalDate, Int>, // 缺失默认 60
     val coolingPeriodDays: Int = 7,      // >= 0；0 = 关闭冷却（内部/测试），负数非法（C-057 方案 D）
     // C-091 方案 A：生产模板为四角标记预留 14mm 角区，内容区从 26mm 开始。
@@ -117,7 +117,7 @@ interface KnowledgeTextMeasurer {   // 定义在 core/common；feature/print 实
 
 ### 固定流程
 
-1. 读取 `PlanningSettings`；`planStartDate`/`planEndDate` 由「打印计划」页的日期范围决定（2026-11-27 用户要求）：默认填入本周（今天所在自然周，`today.with(previousOrSame(MONDAY))`）或下周（紧随其后的自然周）——本周计划 COMPLETED（完成确认）时填下周，否则填本周（2026-11-28 用户要求保留原有规则：仅 COMPLETED 填下周）；用户可调整任意连续日期范围，最多 7 天，不允许超过 7 天；`dailyAvailableMinutes` 缺失按 60 分钟/天。
+1. 读取 `PlanningSettings`；`planStartDate`/`planEndDate` 由「打印计划」页的日期范围决定（2026-11-27 用户要求）：首次使用时默认填入「明天起 7 天」（`defaultPlanSettings`，2026-11-29 用户要求）；若已有 GENERATED/PRINTED 计划的范围覆盖今天则复用该计划范围；否则从最近已完成计划的结束日次日开始 7 天（不早于明天；2026-11-29 用户要求）；用户可调整任意连续日期范围，最多 7 天，不允许超过 7 天；`dailyAvailableMinutes` 缺失按 60 分钟/天。
 2. 读取 `KnowledgePointRepository.states()`、`QuestionRepository.schedulerQuestions()/questionNumbers()/sourcePages()`、`PlanRepository.pendingCoolingOverrides()`（题号与来源页码用于预览标识与打印元数据）。
 3. 调用 `Scheduler.plan(..., dateRange = planStartDate..planEndDate, coolingOverrides = 未消费事件 questionId 集合)`。
 4. 对每个 `PlannedQuestion`：
@@ -143,14 +143,16 @@ interface KnowledgeTextMeasurer {   // 定义在 core/common；feature/print 实
 ## PlanSession 与本周计划复用（C-097）
 
 - `PlanSession.open(settings)`：先查 `PlanRepository.activePlan(planStartDate, planEndDate)`；存在 GENERATED/PRINTED/COMPLETED 计划时用 `LoadPlanUseCase` 重建 `PrintJob` 与预览，**不生成新计划号**；不存在时才调用 `GeneratePlanUseCase.execute`。计划范围由「打印计划」页底部悬浮栏的日期范围决定（2026-11-27 用户要求，最多 7 天）；预览页不自行顺延到更远的日期（C-098 的“不自动顺延”语义保留，窗口粒度改为用户选择的范围）。
+- `PlanSession.activePlanCovering(date)`：查询范围覆盖该日的最新 GENERATED/PRINTED 计划（不含 COMPLETED）；滚动默认范围下，跨天进入预览页时用它复用同一份计划，把页面日期同步为该计划范围，避免每天按「明天起 7 天」重新生成（2026-11-29 用户要求）。
+- `PlanSession.latestCompletedPlan()`：查询最近结束的 COMPLETED 计划（按 `weekEnd` 降序）；完成确认后预览页用它把下一段默认范围定在「上一段结束日的次日 ~ +6 天」，且不早于明天（2026-11-29 用户要求）。
 - `PlanSession.regenerate(settings)`：仅由用户在预览页显式确认后调用；把当前计划号传给 `PlanGenerator.regenerate(settings, previousPlanId)`，新计划保存事务内把旧计划标记为 SUPERSEDED。
 - `LoadPlanUseCase` 只读取 `plan` 头、`plan_page` 与 `plan.renderMeta`/题块几何重建 `PlannedPage`、`RenderableQuestion` 与附件文本；不重新调度、不重新分页。缺元数据/几何时直接失败，不按当前题库猜测。预览的题目标识从 `renderMeta.sourcePage + questionNumber` 重建；推迟卡片从 `plan.deferred` 重建，旧快照缺 `sourcePage` 时仅用 `QuestionRepository.sourcePages()` 做展示兜底（不改写快照、不影响打印）。
 - `GeneratePlanUseCase` 在保存前冻结 `PlanRenderMeta`（题号、来源页、知识点名称、行数、附件数与附件文本）并传入 `PlanDraft`；`weekStartDate/weekEndDate` 取 `PlanningSettings` 的计划窗口。
-- `PlanPreviewViewModel` 首次进入调用 `refreshIfNeeded`（open），从分享面板返回复用当前状态；`regenerate()` 才生成新计划号并清空旧打印任务。
+- `PlanPreviewViewModel` 首次进入调用 `refreshIfNeeded`（open），默认范围解析见下节；从分享面板返回复用当前状态；`regenerate()` 才生成新计划号并清空旧打印任务。
 
 ## 预览默认日期范围与题库变更提示（2026-11-27）
 
-- `PlanSession.activePlan(settings)` 暴露该范围当前的活动计划（含 `createdAt`）：生成页首次进入时读取本周窗口的计划状态，本周计划 COMPLETED（完成确认）则默认填入下一自然周，否则填入今天所在自然周（2026-11-28 用户要求保留原有规则）；用户可在日期范围卡中调整起止日期（最多 7 天）。
+- 默认日期范围（2026-11-29 用户要求）：`PlanPreviewViewModel.refreshIfNeeded` 先查 `activePlanCovering(today)`，有则复用该计划范围；否则从最近已完成计划（`latestCompletedPlan()`）的结束日次日开始 7 天，且不早于明天；没有已完成计划（或它结束已久）时填入「明天起 7 天」（`defaultPlanSettings`）。首次使用从明天开始安排——新知识点次日才到期，当天录入的错题不在当天复习；完成确认后无缝开启下一段，避免空档。用户可在日期范围卡中调整起止日期（最多 7 天）。
 - **始终检测**：加载已有计划时（进入页默认范围加载、手动切换日期范围、或切回已有范围）都执行题库/时长检测，检测先于 PDF 渲染，提示不因渲染耗时而延迟。
 - 打开已有计划时判断题库是否与生成时不同：任一未归档题目在计划 `createdAt` 之后被新增/编辑（`Question.updatedAt` 晚于计划 `createdAt`），或计划中已排入/推迟/告警的题目已不在未归档题库（被归档），则提示「题库已更新，是否重新生成计划？」。确认后走 `regenerate()`；取消则保持当前计划，同一日期范围不再重复询问。
 - 每日复习时长同样参与判断（2026-11-28 用户要求）：计划头 `plan.dailyMinutes` 记录生成时的分钟数（schema v17）；打开已有计划时若该值 > 0 且与当前设置不同，提示「复习时长已更新，是否重新生成计划？」；两者同时变化时提示「计划已过期」。旧计划 `dailyMinutes = 0`（v17 前）视为未知，不据此提示。取消（保持当前计划）对同一日期范围同时忽略题库与时长提示。
@@ -171,7 +173,7 @@ interface KnowledgeTextMeasurer {   // 定义在 core/common；feature/print 实
 - `planId`：6 位 Crockford Base32（去掉 I/L/O/U），由 `PlanIdGenerator` 生成；与 `PlanPage.planId` 冲突时重试 3 次，仍冲突则失败。该格式与全局唯一性是 `PagePlanner` 的前置条件，分页器只拼接、不校验（C-069 方案 A）。
 - `pageId`：`"{planId}-{pageNumber:02d}"`，`pageNumber` 由 `PagePlanner` 从 1 连续分配；超过 99 时 `PagePlanner` 返回 `PaginationResult.Failure(PaginationFailureCode.PLAN_TOO_LONG, ...)`，`GeneratePlanUseCase` 转 `PlanGenerationException`，不写库。
 - 业务日期用 `LocalDate`（设备本地时区）；审计/事件时间用 `Instant`（UTC）。生成计划时记录当时的本地日期；跨时区不自动改写已生成计划。
-- 默认每日可用 60 分钟；用户可按星期调整。默认日期范围为本周或下周（根据本周计划是否 COMPLETED 选择），允许用户改选任意连续 1～7 天（2026-11-27 用户要求）。
+- 默认每日可用 60 分钟；用户可按星期调整。默认日期范围为「明天起 7 天」；若已有计划覆盖今天则复用它；完成确认后从上一段结束日的次日开始 7 天。允许用户改选任意连续 1～7 天（2026-11-27、2026-11-29 用户要求）。
 - 扫描窗口：`planEndDate + 1` 到 `planEndDate + 7`；窗口内为正常批量；超过 `planEndDate + 7` 标 `LATE_BATCH`。扫描早于 `planEndDate` 时，未来日期行只能标 `NOT_REVIEWED`（C-041）。
 - `Question.lastReviewedDate` 由 `ApplyFeedbackUseCase` 在确认后写，规划层不写；规划层只写 `lastScheduledDate`（计划日）。
 

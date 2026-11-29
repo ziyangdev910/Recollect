@@ -210,7 +210,7 @@ class PlanPreviewViewModelTest {
         )
 
         viewModel.refresh()
-        assertEquals(currentWeekSettings(today).planStartDate, viewModel.startDate)
+        assertEquals(defaultPlanSettings(today).planStartDate, viewModel.startDate)
         val currentStart = requestedStarts.single()
 
         viewModel.selectRange(currentStart.plusWeeks(1), currentStart.plusWeeks(2))
@@ -506,7 +506,7 @@ class PlanPreviewViewModelTest {
     }
 
     @Test
-    fun `completed current week opens next week by default`() = runBlocking {
+    fun `completed plan opens the range starting the day after it ends`() = runBlocking {
         val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
         val viewModel = PlanPreviewViewModel(
             session = scriptedSession(
@@ -521,14 +521,36 @@ class PlanPreviewViewModelTest {
         viewModel.refreshIfNeeded()
 
         assertEquals(
-            nextWeekSettings(today).planStartDate,
+            today.plusDays(7),
             viewModel.startDate,
-            "本周已完成确认时默认填入下周日期范围",
+            "完成确认后从上一段结束日的次日开始（storedPlan 结束于 today+6）",
         )
+        assertEquals(today.plusDays(13), viewModel.endDate)
     }
 
     @Test
-    fun `unfinished current week opens current week by default`() = runBlocking {
+    fun `completed plan that ended long ago falls back to starting tomorrow`() = runBlocking {
+        val planCreatedAt = Instant.parse("2026-11-01T00:00:00Z")
+        val oldCompleted = storedPlan(planCreatedAt, PlanStatus.COMPLETED).copy(
+            weekStart = today.minusDays(14),
+            weekEnd = today.minusDays(8),
+        )
+        val viewModel = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = oldCompleted,
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = clock,
+        )
+
+        viewModel.refreshIfNeeded()
+
+        assertEquals(today.plusDays(1), viewModel.startDate, "已完成计划结束已久时不得排到过去")
+        assertEquals(today.plusDays(7), viewModel.endDate)
+    }
+
+    @Test
+    fun `unfinished plan covering today is reused by default`() = runBlocking {
         val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
         val viewModel = PlanPreviewViewModel(
             session = scriptedSession(
@@ -543,14 +565,15 @@ class PlanPreviewViewModelTest {
         viewModel.refreshIfNeeded()
 
         assertEquals(
-            currentWeekSettings(today).planStartDate,
+            today,
             viewModel.startDate,
-            "本周未完成确认时默认填入本周日期范围",
+            "已有未完成计划覆盖今天时，默认复用该计划范围",
         )
+        assertEquals(today.plusDays(6), viewModel.endDate)
     }
 
     @Test
-    fun `generated current week opens current week by default`() = runBlocking {
+    fun `generated plan covering today is reused by default`() = runBlocking {
         val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
         val viewModel = PlanPreviewViewModel(
             session = scriptedSession(
@@ -565,10 +588,60 @@ class PlanPreviewViewModelTest {
         viewModel.refreshIfNeeded()
 
         assertEquals(
-            currentWeekSettings(today).planStartDate,
+            today,
             viewModel.startDate,
-            "本周未完成确认时默认填入本周日期范围",
+            "已有未完成计划覆盖今天时，默认复用该计划范围",
         )
+        assertEquals(today.plusDays(6), viewModel.endDate)
+    }
+
+    @Test
+    fun `sunday first entry starts the rolling week tomorrow`() = runBlocking {
+        val sunday = LocalDate.of(2026, 11, 22)
+        val sundayClock = Clock.fixed(
+            sunday.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant(),
+            ZoneId.of("Asia/Shanghai"),
+        )
+        val viewModel = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = null,
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = sundayClock,
+        )
+
+        viewModel.refreshIfNeeded()
+
+        assertEquals(sunday.plusDays(1), viewModel.startDate, "首次使用从明天开始安排")
+        assertEquals(sunday.plusDays(7), viewModel.endDate)
+    }
+
+    @Test
+    fun `entering on a later day reuses the plan covering today`() = runBlocking {
+        val planCreatedAt = Instant.parse("2026-11-16T00:00:00Z")
+        val covering = storedPlan(planCreatedAt, PlanStatus.PRINTED).copy(
+            planId = "ROLL01",
+            weekStart = today.minusDays(2),
+            weekEnd = today.plusDays(4),
+        )
+        val viewModel = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = covering,
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = clock,
+            initialStartDate = null,
+            initialEndDate = null,
+        )
+
+        viewModel.refreshIfNeeded()
+
+        assertEquals(
+            covering.weekStart,
+            viewModel.startDate,
+            "跨天进入必须复用覆盖今天的计划范围，而不是按今天重算",
+        )
+        assertEquals(covering.weekEnd, viewModel.endDate)
     }
 
     private fun storedPlan(
@@ -589,8 +662,14 @@ class PlanPreviewViewModelTest {
     private fun scriptedSession(
         existing: StoredPlan?,
         outcome: PlanGenerationOutcome,
+        covering: StoredPlan? = existing?.takeIf { it.status != PlanStatus.COMPLETED },
+        completed: StoredPlan? = existing?.takeIf { it.status == PlanStatus.COMPLETED },
     ): PlanSession = object : PlanSession {
         override suspend fun activePlan(settings: PlanningSettings): StoredPlan? = existing
+
+        override suspend fun activePlanCovering(date: LocalDate): StoredPlan? = covering
+
+        override suspend fun latestCompletedPlan(): StoredPlan? = completed
 
         override suspend fun open(settings: PlanningSettings): PlanGenerationOutcome = outcome
 

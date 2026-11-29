@@ -47,6 +47,8 @@ internal enum class DemoTarget {
     FORM_KNOWLEDGE,
     FORM_SAVE,
     HOME_PLAN,
+    /** 打印计划页底部悬浮栏的「计划日期」胶囊：说明默认范围规则，禁止点击。 */
+    PLAN_DATE,
     PLAN_PRINT,
     HOME_SCAN,
     SCAN_SHEET,
@@ -161,6 +163,16 @@ internal enum class DemoTourStop(
         body = "点击底部的「打印计划」按钮，让拾知按知识点到期情况生成一份可打印的逐日计划。",
         mode = DemoStopMode.WAIT_TAP,
         target = DemoTarget.HOME_PLAN,
+    ),
+    PLAN_DATES(
+        stage = DemoTourStage.PRINT,
+        title = "第 2 步 · 生成并打印计划",
+        body = "计划日期默认从明天起安排 7 天；\n" + 
+               "若已有进行中的计划，则会默认沿用当前计划的日期范围，不会重新生成从明天开始的新计划；\n" + 
+               "完成一份复习计划后，默认新计划首日为「上一份计划结束日的次日与明天中较晚的一天」。",
+        mode = DemoStopMode.NEXT,
+        target = DemoTarget.PLAN_DATE,
+        tip = "点击底部「计划日期」按钮可手动更改起止范围（最多 7 天）。",
     ),
     PLAN_PRINT(
         stage = DemoTourStage.PRINT,

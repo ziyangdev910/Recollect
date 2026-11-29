@@ -82,6 +82,10 @@ fun PlanPreviewScreen(
     onDemoPrint: () -> Unit = {},
     /** 首次演示用：报告打印/分享主按钮的位置，供黑底蒙层聚焦。 */
     onPrimaryActionBounds: (Rect) -> Unit = {},
+    /** 首次演示用：报告底部「计划日期」区域的位置，供黑底蒙层聚焦。 */
+    onDateRangeBounds: (Rect) -> Unit = {},
+    /** 演示说明计划日期时锁定该区域，避免打开日期对话框打断引导。 */
+    dateRangeClickable: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     var showRegenerateConfirm by remember { mutableStateOf(false) }
@@ -259,6 +263,8 @@ fun PlanPreviewScreen(
                 startDate = viewModel.startDate,
                 endDate = viewModel.endDate,
                 onEditDates = { showDateRangeDialog = true },
+                dateRangeClickable = dateRangeClickable,
+                onDateRangeBounds = onDateRangeBounds,
                 contentReady = viewModel.state is PlanPreviewUiState.Content,
                 sharing = viewModel.sharing,
                 demoMode = demoMode,
@@ -347,6 +353,8 @@ private fun PlanBottomBar(
     startDate: LocalDate,
     endDate: LocalDate,
     onEditDates: () -> Unit,
+    dateRangeClickable: Boolean,
+    onDateRangeBounds: (Rect) -> Unit,
     contentReady: Boolean,
     sharing: Boolean,
     demoMode: Boolean,
@@ -371,7 +379,8 @@ private fun PlanBottomBar(
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable(onClick = onEditDates)
+                    .onGloballyPositioned { onDateRangeBounds(it.boundsInRoot()) }
+                    .clickable(enabled = dateRangeClickable, onClick = onEditDates)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -71,6 +71,19 @@ internal class FakePlanRepository(
                 it.status in setOf(PlanStatus.GENERATED, PlanStatus.PRINTED)
         }
 
+    override suspend fun activePlanCovering(date: LocalDate): StoredPlan? =
+        storedPlans.values
+            .filter {
+                !it.weekStart.isAfter(date) && !it.weekEnd.isBefore(date) &&
+                    it.status in setOf(PlanStatus.GENERATED, PlanStatus.PRINTED)
+            }
+            .maxByOrNull { it.createdAt }
+
+    override suspend fun latestCompletedPlan(): StoredPlan? =
+        storedPlans.values
+            .filter { it.status == PlanStatus.COMPLETED }
+            .maxWithOrNull(compareBy({ it.weekEnd }, { it.createdAt }))
+
     override suspend fun findPlan(planId: String): StoredPlan? = storedPlans[planId]
 
     override suspend fun storedPages(planId: String): List<StoredPlanPage> =

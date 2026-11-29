@@ -6,13 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.recollect.common.UiError
 import com.recollect.data.room.repository.PlanGenerationException
-import com.recollect.data.room.repository.PlanStatus
 import com.recollect.data.room.repository.StoredPlan
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -56,14 +53,17 @@ sealed interface PlanPdfPreviewState {
  * 不持有 `Context`（R-03）；计划生成失败按 C-047 映射为可重试 [UiError]。
  *
  * 2026-11-27 用户要求：不再区分「本周计划 / 下周计划」两个固定窗口，改为可选计划日期范围
- * （最多 7 天）；本周/下周的判断只用于填入默认范围。打印稿直接在页面内渲染，唯一操作是分享 PDF。
+ * （最多 7 天）。2026-11-29 用户要求：首次使用时从明天开始安排，默认范围从明天起补满 7 天；
+ * 优先复用覆盖今天的活动计划，完成确认后从上一段结束日的次日开启下一段。
+ * 打印稿直接在页面内渲染，唯一操作是分享 PDF。
  */
 class PlanPreviewViewModel(
     private val session: PlanSession,
     private val clock: Clock,
     /**
-     * 初始计划开始日；与 [initialEndDate] 同为 null 时按本周计划状态自动选择：
-     * 本周已 COMPLETED（完成确认）则默认填下一自然周，否则填今天所在自然周。
+     * 初始计划开始日；与 [initialEndDate] 同为 null 时由页面自动选择：
+     * 优先复用范围覆盖今天的活动计划；否则从最近已完成计划的结束日次日开始 7 天；
+     * 没有已完成计划（或它结束已久）时填「明天起 7 天」的滚动范围。
      */
     initialStartDate: LocalDate? = null,
     initialEndDate: LocalDate? = null,
@@ -86,7 +86,7 @@ class PlanPreviewViewModel(
     constructor(
         generator: PlanGenerator,
         clock: Clock,
-        settingsFactory: (LocalDate) -> PlanningSettings = ::currentWeekSettings,
+        settingsFactory: (LocalDate) -> PlanningSettings = ::defaultPlanSettings,
         onPrintJobAvailable: (PrintJob?) -> Unit = {},
     ) : this(
         session = object : PlanSession {
@@ -99,8 +99,8 @@ class PlanPreviewViewModel(
                 generator.execute(settings)
         },
         clock = clock,
-        initialStartDate = currentWeekSettings(LocalDate.now(clock)).planStartDate,
-        initialEndDate = currentWeekSettings(LocalDate.now(clock)).planEndDate,
+        initialStartDate = defaultPlanSettings(LocalDate.now(clock)).planStartDate,
+        initialEndDate = defaultPlanSettings(LocalDate.now(clock)).planEndDate,
         settingsFactory = { _, _, today -> settingsFactory(today) },
         onPrintJobAvailable = onPrintJobAvailable,
     )
@@ -110,12 +110,12 @@ class PlanPreviewViewModel(
 
     /** 当前选中的计划日期范围；切换后重新加载/生成该范围内的计划。 */
     var startDate by mutableStateOf(
-        initialStartDate ?: currentWeekSettings(LocalDate.now(clock)).planStartDate,
+        initialStartDate ?: defaultPlanSettings(LocalDate.now(clock)).planStartDate,
     )
         private set
 
     var endDate by mutableStateOf(
-        initialEndDate ?: currentWeekSettings(LocalDate.now(clock)).planEndDate,
+        initialEndDate ?: defaultPlanSettings(LocalDate.now(clock)).planEndDate,
     )
         private set
 
@@ -171,26 +171,35 @@ class PlanPreviewViewModel(
     /**
      * 页面进入时调用：只在尚未得到结果（[state] 仍为 [PlanPreviewUiState.Loading]）时生成。
      *
-     * 首次进入时若未指定日期范围，先读取本周计划状态决定默认范围；
+     * 首次进入时若未指定日期范围：
+     * - 优先复用范围覆盖今天的活动计划；
+     * - 否则从最近已完成计划的结束日次日开始 7 天（完成确认后无缝开启下一段）；
+     * - 没有已完成计划（或它结束已久）时从明天起 7 天。
      * 页面重建/返回时状态已不是 Loading，不会重新生成计划。
      */
     suspend fun refreshIfNeeded() {
         if (state !is PlanPreviewUiState.Loading) return
         if (!initialRangeResolved) {
             initialRangeResolved = true
-            val currentStatus = quietly {
-                session.activePlan(currentWeekSettings(LocalDate.now(clock)))?.status
-            }
-            // 保留原有默认规则：仅本周计划 COMPLETED（完成确认）时才填下一自然周；
-            // PRINTED（已打印但未确认）仍留在本周。无论默认范围如何，
-            // 随后加载已有计划时都会执行题库/时长变化检测。
-            val defaults = if (currentStatus == PlanStatus.COMPLETED) {
-                nextWeekSettings(LocalDate.now(clock))
+            val today = LocalDate.now(clock)
+            // 滚动默认范围下，跨天进入仍要复用覆盖今天的同一份计划；
+            // 复用时直接把页面日期同步为该计划范围。
+            val covering = quietly { session.activePlanCovering(today) }
+            if (covering != null) {
+                startDate = covering.weekStart
+                endDate = covering.weekEnd
             } else {
-                currentWeekSettings(LocalDate.now(clock))
+                // 完成确认后从上一段结束日的次日无缝开始；已完成计划结束已久时
+                // 仍从明天开始，绝不把复习排到已经过去的日期。
+                val completed = quietly { session.latestCompletedPlan() }
+                val earliestStart = today.plusDays(1)
+                val start = maxOf(
+                    earliestStart,
+                    completed?.weekEnd?.plusDays(1) ?: earliestStart,
+                )
+                startDate = start
+                endDate = start.plusDays(MAX_PLAN_DAYS - 1L)
             }
-            startDate = defaults.planStartDate
-            endDate = defaults.planEndDate
         }
         refresh()
     }
@@ -407,16 +416,19 @@ class PlanPreviewViewModel(
 /** 计划范围最多 7 天（2026-11-27 用户要求：允许选日期范围，但保持周计划的容量语义）。 */
 const val MAX_PLAN_DAYS = 7L
 
-/** 今天所在自然周（周一至周日）；只用于填入默认计划范围。 */
-fun currentWeekSettings(today: LocalDate): PlanningSettings {
-    val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    return PlanningSettings(planStartDate = start, planEndDate = start.plusDays(6))
-}
-
-/** 紧随其后的下一自然周（周一至周日）；只用于填入默认计划范围。 */
-fun nextWeekSettings(today: LocalDate): PlanningSettings {
-    val start = currentWeekSettings(today).planStartDate.plusWeeks(1)
-    return PlanningSettings(planStartDate = start, planEndDate = start.plusDays(6))
+/**
+ * 兜底默认计划范围：从明天开始、补满 7 天（明天 ~ 明天+6）。
+ *
+ * 2026-11-29 用户要求：首次使用时从明天开始安排；完成确认后优先从上一段结束日的
+ * 次日开始（见 [PlanPreviewViewModel.refreshIfNeeded]），没有可用上一段时才回落到这里。
+ * 新录入知识点的首次到期日就是明天，当天录入的错题不在当天复习。
+ */
+fun defaultPlanSettings(today: LocalDate): PlanningSettings {
+    val start = today.plusDays(1)
+    return PlanningSettings(
+        planStartDate = start,
+        planEndDate = start.plusDays(MAX_PLAN_DAYS - 1L),
+    )
 }
 
 /** 「生成计划」页重新生成入口的文案。 */

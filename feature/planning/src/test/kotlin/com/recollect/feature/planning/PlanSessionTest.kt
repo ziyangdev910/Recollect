@@ -72,6 +72,51 @@ class PlanSessionTest {
     }
 
     @Test
+    fun `activePlanCovering returns the plan whose range contains the date`() = runBlocking {
+        val repository = FakePlanRepository().apply {
+            storedPlans["ROLL01"] = StoredPlan(
+                planId = "ROLL01",
+                weekStart = start.minusDays(2),
+                weekEnd = start.plusDays(4),
+                status = PlanStatus.GENERATED,
+                printedAt = null,
+                createdAt = java.time.Instant.EPOCH,
+                renderMeta = listOf(renderMeta),
+            )
+        }
+        val session = DefaultPlanSession(CountingGenerator("NEW002"), repository, LoadPlanUseCase(repository))
+
+        assertEquals("ROLL01", session.activePlanCovering(start)?.planId)
+    }
+
+    @Test
+    fun `latestCompletedPlan returns the most recently ended completed plan`() = runBlocking {
+        val repository = FakePlanRepository().apply {
+            storedPlans["DONE01"] = StoredPlan(
+                planId = "DONE01",
+                weekStart = start.minusDays(7),
+                weekEnd = start.minusDays(1),
+                status = PlanStatus.COMPLETED,
+                printedAt = null,
+                createdAt = java.time.Instant.EPOCH,
+                renderMeta = listOf(renderMeta),
+            )
+            storedPlans["DONE02"] = StoredPlan(
+                planId = "DONE02",
+                weekStart = start,
+                weekEnd = end,
+                status = PlanStatus.COMPLETED,
+                printedAt = null,
+                createdAt = java.time.Instant.EPOCH.plusSeconds(60),
+                renderMeta = listOf(renderMeta),
+            )
+        }
+        val session = DefaultPlanSession(CountingGenerator("NEW002"), repository, LoadPlanUseCase(repository))
+
+        assertEquals("DONE02", session.latestCompletedPlan()?.planId)
+    }
+
+    @Test
     fun `regenerate asks the generator to supersede the active plan`() = runBlocking {
         val repository = FakePlanRepository().apply {
             storedPlans["PLAN01"] = StoredPlan(
