@@ -32,8 +32,8 @@ android {
         applicationId = "org.recollect"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.4.5"
+        versionCode = 10
+        versionName = "0.4.6"
         // 设备证据准备用例沿用平台 runner（同 :feature:print/:feature:scan），不引入 androidx.test。
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
         ndk {

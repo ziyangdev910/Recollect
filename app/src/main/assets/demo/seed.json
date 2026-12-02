@@ -1,6 +1,6 @@
 {
   "backupFormatVersion": 1,
-  "roomSchemaVersion": 19,
+  "roomSchemaVersion": 21,
   "appVersionName": "0.2.0",
   "exportedAt": "2024-01-01T00:00:00Z",
   "data": {
@@ -120,7 +120,8 @@
     "appSettings": [
       {
         "id": 1,
-        "dailyReviewMinutes": 60
+        "dailyReviewMinutes": 60,
+        "coolingPeriodDays": 7
       }
     ]
   }

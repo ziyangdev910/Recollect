@@ -438,6 +438,147 @@ class PlanPreviewViewModelTest {
     }
 
     @Test
+    fun `changed cooling period prompts to regenerate`() = runBlocking {
+        val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
+        val viewModel = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = storedPlan(
+                    planCreatedAt,
+                    PlanStatus.GENERATED,
+                    dailyMinutes = 60,
+                    coolingDays = 7,
+                ),
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = clock,
+            initialStartDate = today,
+            initialEndDate = today.plusDays(6),
+            currentQuestionBank = {
+                mapOf("q1" to planCreatedAt.minusSeconds(60))
+            },
+            currentDailyMinutes = 60,
+            currentCoolingDays = 3,
+        )
+
+        viewModel.refresh()
+
+        assertTrue(viewModel.coolingChanged, "冷却期变更后必须询问是否重新生成")
+        assertFalse(viewModel.settingsChanged, "每日复习时长未变化时不应误报")
+        assertFalse(viewModel.bankChanged, "题库未变化时不应误报")
+    }
+
+    @Test
+    fun `same cooling period does not prompt`() = runBlocking {
+        val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
+        val viewModel = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = storedPlan(
+                    planCreatedAt,
+                    PlanStatus.GENERATED,
+                    dailyMinutes = 60,
+                    coolingDays = 7,
+                ),
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = clock,
+            initialStartDate = today,
+            initialEndDate = today.plusDays(6),
+            currentQuestionBank = {
+                mapOf("q1" to planCreatedAt.minusSeconds(60))
+            },
+            currentDailyMinutes = 60,
+            currentCoolingDays = 7,
+        )
+
+        viewModel.refresh()
+
+        assertFalse(viewModel.coolingChanged)
+    }
+
+    @Test
+    fun `legacy plan without recorded cooling period does not prompt`() = runBlocking {
+        val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
+        val viewModel = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = storedPlan(planCreatedAt, PlanStatus.GENERATED, coolingDays = 0),
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = clock,
+            initialStartDate = today,
+            initialEndDate = today.plusDays(6),
+            currentQuestionBank = {
+                mapOf("q1" to planCreatedAt.minusSeconds(60))
+            },
+            currentCoolingDays = 3,
+        )
+
+        viewModel.refresh()
+
+        assertFalse(viewModel.coolingChanged, "旧计划未记录冷却期，不能据此误报")
+    }
+
+    @Test
+    fun `dismissing the prompt does not ask again while checked data is unchanged`() = runBlocking {
+        val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
+        val bank = mapOf("q1" to planCreatedAt.plusSeconds(60))
+        // 从首页每次进入打印计划页都会重建 ViewModel；模拟共享的跨实例记忆。
+        val dismissal = PlanChangeDismissalStore()
+        fun newViewModel() = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = storedPlan(planCreatedAt, PlanStatus.GENERATED),
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = clock,
+            initialStartDate = today,
+            initialEndDate = today.plusDays(6),
+            currentQuestionBank = { bank },
+            changeDismissal = dismissal,
+        )
+
+        val first = newViewModel()
+        first.refresh()
+        assertTrue(first.bankChanged)
+        first.dismissPlanChanges()
+        assertFalse(first.bankChanged)
+
+        // 离开后重新进入（新 ViewModel），题库与设置都没变：不再询问。
+        val second = newViewModel()
+        second.refresh()
+        assertFalse(second.bankChanged, "选择保持当前计划后，数据未变化时不得重复询问")
+    }
+
+    @Test
+    fun `checked data changing again after dismissal prompts again`() = runBlocking {
+        val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
+        var bank = mapOf("q1" to planCreatedAt.plusSeconds(60))
+        val dismissal = PlanChangeDismissalStore()
+        fun newViewModel() = PlanPreviewViewModel(
+            session = scriptedSession(
+                existing = storedPlan(planCreatedAt, PlanStatus.GENERATED),
+                outcome = plannedOutcome(questionIds = listOf("q1")),
+            ),
+            clock = clock,
+            initialStartDate = today,
+            initialEndDate = today.plusDays(6),
+            currentQuestionBank = { bank },
+            changeDismissal = dismissal,
+        )
+
+        val first = newViewModel()
+        first.refresh()
+        assertTrue(first.bankChanged)
+        first.dismissPlanChanges()
+        assertFalse(first.bankChanged)
+
+        // 用户又新增/编辑了一道题：被检查的数据再次变化，重新进入时必须再次询问。
+        bank = bank + ("q3" to planCreatedAt.plusSeconds(120))
+        val second = newViewModel()
+        second.refresh()
+
+        assertTrue(second.bankChanged, "选择保持当前计划后，数据再次变化时必须重新询问")
+    }
+
+    @Test
     fun `legacy plan without recorded daily minutes does not prompt`() = runBlocking {
         val planCreatedAt = Instant.parse("2026-11-20T00:00:00Z")
         val viewModel = PlanPreviewViewModel(
@@ -648,6 +789,7 @@ class PlanPreviewViewModelTest {
         createdAt: Instant,
         status: PlanStatus,
         dailyMinutes: Int = 0,
+        coolingDays: Int = 0,
     ): StoredPlan = StoredPlan(
         planId = "PLAN01",
         weekStart = today,
@@ -657,6 +799,7 @@ class PlanPreviewViewModelTest {
         createdAt = createdAt,
         renderMeta = emptyList(),
         dailyMinutes = dailyMinutes,
+        coolingDays = coolingDays,
     )
 
     private fun scriptedSession(

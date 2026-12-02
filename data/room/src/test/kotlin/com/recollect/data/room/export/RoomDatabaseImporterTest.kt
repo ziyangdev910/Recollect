@@ -102,8 +102,9 @@ class RoomDatabaseImporterTest {
         assertEquals(1, dao.sourceTags.size)
         assertEquals("cat-math", dao.sourceTags.single().categoryId, "来源学科随备份恢复")
         assertEquals(1, dao.numberSequences.size)
-        // 每日复习时长随备份恢复。
+        // 每日复习时长与同题复排冷却期都随备份恢复。
         assertEquals(45, dao.appSettings.single().dailyReviewMinutes)
+        assertEquals(3, dao.appSettings.single().coolingPeriodDays)
         // 编号序列按恢复后的知识点编号校正。
         assertEquals(4, dao.numberSequences.single().lastIssued)
     }
@@ -162,6 +163,20 @@ class RoomDatabaseImporterTest {
     }
 
     @Test
+    fun `旧备份的应用设置缺少冷却期时回退默认 7 天`() = runBlocking {
+        val dao = FakeRestoreDao()
+        val importer = importer(dao)
+        val oldBackup = backupJson()
+            .replace(", \"coolingPeriodDays\": 3", "")
+
+        val result = importer.apply(oldBackup)
+
+        assertIs<ImportResult.Success>(result)
+        assertEquals(45, dao.appSettings.single().dailyReviewMinutes)
+        assertEquals(7, dao.appSettings.single().coolingPeriodDays)
+    }
+
+    @Test
     fun `旧备份的来源标签缺少学科时归入语文`() = runBlocking {
         val dao = FakeRestoreDao()
         val importer = importer(dao)
@@ -202,7 +217,7 @@ class RoomDatabaseImporterTest {
     )
 
     private fun backupJson(
-        schemaVersion: Int = 19,
+        schemaVersion: Int = 21,
         withHistory: Boolean = false,
         withCategories: Boolean = true,
     ): String {
@@ -272,7 +287,8 @@ class RoomDatabaseImporterTest {
               "printedAt": "2026-11-16T08:00:00Z",
               "supersededBy": null,
               "renderMeta": "[]",
-              "dailyMinutes": 45
+              "dailyMinutes": 45,
+              "coolingDays": 7
             }
             """
         } else {
@@ -366,7 +382,7 @@ class RoomDatabaseImporterTest {
               { "id": "tag-1", "name": "作业本", "createdAt": "2026-11-18T00:00:00Z", "categoryId": "cat-math" }
             ],
             "appSettings": [
-              { "id": 1, "dailyReviewMinutes": 45 }
+              { "id": 1, "dailyReviewMinutes": 45, "coolingPeriodDays": 3 }
             ]
           }
         }

@@ -254,14 +254,16 @@ data class Plan(
     @ColumnInfo(defaultValue = "[]")
     val deferred: String = "[]", // 生成时被推迟题目的快照 JSON（schema v11），见 repository.md
     @ColumnInfo(defaultValue = "0")
-    val dailyMinutes: Int = 0    // 生成时的每日复习时长（schema v17）；0 = 旧计划未记录
+    val dailyMinutes: Int = 0,   // 生成时的每日复习时长（schema v17）；0 = 旧计划未记录
+    @ColumnInfo(defaultValue = "0")
+    val coolingDays: Int = 0     // 生成时的同题复排冷却期（schema v21）；0 = 旧计划未记录
 )
 ```
 
 - 同一 `weekStart/weekEnd` 最多一份 GENERATED/PRINTED 计划；`activePlan` 只返回这类计划，显式重新生成后旧计划标记为 SUPERSEDED（C-097）。
 - `renderMeta` 保存题号、来源页、学科名（`subjectName`）、知识点名称与行数、附件数与附件文本，使进程重建后能按原布局重新打印同一计划；不依赖当前题库或当前附件。旧计划缺少 `subjectName` 时按空串兼容，打印标题退回不带学科的格式。
 - `deferred` 保存被推迟题目的 `questionId/题号/来源页码/原因` 快照，使重开计划仍能说明哪些题没有排入；旧计划为空数组。快照缺来源页码时，预览层可按当前题库兜底展示，但不得改写快照。
-- 迁移 v7→v8 只建表，不回填历史 `plan_page`；旧页仍可按 `pageId` 回读，但不再参与“当前计划”复用。v10→v11 为 `plan` 增加 `deferred TEXT NOT NULL DEFAULT '[]'`，旧计划迁移后为空数组、不显示推迟提示。v16→v17 为 `plan` 增加 `dailyMinutes INTEGER NOT NULL DEFAULT 0`，旧计划为 0（未知）；新计划写入生成时的每日复习时长，设置变更后进入打印页据此提示重新生成。
+- 迁移 v7→v8 只建表，不回填历史 `plan_page`；旧页仍可按 `pageId` 回读，但不再参与“当前计划”复用。v10→v11 为 `plan` 增加 `deferred TEXT NOT NULL DEFAULT '[]'`，旧计划迁移后为空数组、不显示推迟提示。v16→v17 为 `plan` 增加 `dailyMinutes INTEGER NOT NULL DEFAULT 0`，旧计划为 0（未知）；新计划写入生成时的每日复习时长，设置变更后进入打印页据此提示重新生成。v20→v21 为 `plan` 增加 `coolingDays INTEGER NOT NULL DEFAULT 0`，旧计划为 0（未知）；新计划记录生成时的同题复排冷却期。
 - `plan_page` 保持页面快照与题块几何；计划头与页面在 `savePlan` 同一事务写入。
 
 ### SourceTag（来源标签库，schema v9；学科分类 schema v18；学科内唯一 schema v19）
@@ -289,21 +291,24 @@ data class SourceTag(
 - 迁移 v17→v18 增加 `categoryId TEXT NOT NULL DEFAULT 'cat-chinese'`，既有来源全部归入「语文」（2026-11-28 用户要求）。
 - 迁移 v18→v19 删除全局 `name` 唯一索引，改为 `(categoryId, name)` 唯一索引，允许不同学科重名（2026-11-28 用户要求）。
 
-### AppSettings（应用设置，schema v12）
+### AppSettings（应用设置，schema v12 / v20）
 
 ```kotlin
 @Entity(tableName = "app_settings")
 data class AppSettings(
     @PrimaryKey val id: Int = 1,               // 单行表
-    val dailyReviewMinutes: Int = 60           // 每日复习时长，1～240 分钟
+    val dailyReviewMinutes: Int = 60,          // 每日复习时长，1～240 分钟
+    val coolingPeriodDays: Int = 7             // 同题复排冷却期，1～30 天（v20）
 )
 ```
 
-- 单行表，固定 `id = 1`，写入使用覆盖；当前只持久化「每日复习时长」。
-- 该值用于生成计划时每天可用的复习分钟数（铺满计划范围内的每一天）；默认 60 分钟。
-- 修改只对下一份生成的计划生效，不回溯已生成或已打印的计划。
-- 随备份导出/导入；导入缺失该字段的旧备份时写回默认行，保证恢复后的数据库始终含该字段。
-- 迁移 v11→v12 建表并写入 `(1, 60)`。
+- 单行表，固定 `id = 1`，写入使用覆盖；持久化「每日复习时长」与「同题复排冷却期」。
+- 每日复习时长用于生成计划时每天可用的复习分钟数（铺满计划范围内的每一天），默认 60 分钟。
+- 同题复排冷却期用于生成计划时同一道题两次排入之间的最小间隔天数，默认 7 天；
+  调度器内部仍以 0 表示关闭冷却（仅测试/内部语义），设置界面从 1 天起。
+- 两个值都只对下一份生成的计划生效，不回溯已生成或已打印的计划。
+- 随备份导出/导入；导入缺失字段的旧备份时使用默认值，保证恢复后的数据库始终含这两个字段。
+- 迁移 v11→v12 建表并写入 `(1, 60)`；v19→v20 增加 `coolingPeriodDays INTEGER NOT NULL DEFAULT 7`（2026-12-02 用户要求）。
 
 ### PlanPage
 
@@ -411,6 +416,7 @@ data class KnowledgeNumberSequence(
 - schema v10：删除 `review_feedback`、`confirmation_decision_log`、`pending_feedback` 的 `isSupplemental` 列；历史 `SUPPLEMENTED` 决策归并为 `CORRECTED`。SQLite 在 minSdk 26 不支持 `DROP COLUMN`，迁移建新表 → 回填 → 删旧表 → 重命名。
 - schema v11：`plan` 增加 `deferred TEXT NOT NULL DEFAULT '[]'`；旧计划迁移后为空数组、不显示推迟提示，重新生成计划后才有快照。
 - schema v17：`plan` 增加 `dailyMinutes INTEGER NOT NULL DEFAULT 0`；旧计划为 0（未知），新计划记录生成时的每日复习时长。
+- schema v21：`plan` 增加 `coolingDays INTEGER NOT NULL DEFAULT 0`；旧计划为 0（未知），新计划记录生成时的同题复排冷却期。
 - schema v12：新增 `app_settings` 单行表（`id INTEGER PRIMARY KEY`、`dailyReviewMinutes INTEGER NOT NULL`），迁移时写入 `(1, 60)`。
 - schema v13：新增 `knowledge_category` 表（`id` 主键、`name` 唯一索引、`createdAt`），迁移时按给定顺序种入 11 个默认分类；`knowledge_point` 增加 `categoryId TEXT NOT NULL DEFAULT 'cat-chinese'`，现有知识点因此全部归入「语文」，无需逐行回填。分类下仍有知识点时不得删除分类。
 - schema v14：`question` 与 `knowledge_point` 增加 `updatedAt INTEGER NOT NULL DEFAULT 0`，迁移时回填为各自的 `createdAt`；仅用于题库与知识点列表的倒序展示，不参与调度、分页与打印布局（2026-11-24 用户要求）。

@@ -189,8 +189,8 @@ class RoomDatabaseImporter(
         var sourceTags = data.array("sourceTags").mapIndexed { index, row ->
             parseSourceTag(row.asObject("sourceTags[$index]"))
         }
-        // 每日复习时长属于用户偏好而非调度历史，跨 schema 也保留；
-        // 缺失（v11 及更早备份）或为空时回退到默认行，保证恢复后 DB 含该字段。
+        // 每日复习时长与同题复排冷却期属于用户偏好而非调度历史，跨 schema 也保留；
+        // 缺失（v11 及更早备份）或为空时回退到默认行，保证恢复后 DB 含这两个字段。
         val appSettings = data.array("appSettings")
             .mapIndexed { index, row -> parseAppSettings(row.asObject("appSettings[$index]")) }
             .firstOrNull()
@@ -495,6 +495,8 @@ class RoomDatabaseImporter(
             deferred = row.optionalString("deferred", context) ?: "[]",
             // v17：旧备份缺少该字段时记 0（未知）；新备份保留生成时的每日复习时长。
             dailyMinutes = row.optionalInt("dailyMinutes", context) ?: 0,
+            // v21：旧备份缺少该字段时记 0（未知）；新备份保留生成时的冷却期。
+            coolingDays = row.optionalInt("coolingDays", context) ?: 0,
         )
     }
 
@@ -558,11 +560,18 @@ class RoomDatabaseImporter(
         val context = "应用设置"
         val minutes = row.optionalInt("dailyReviewMinutes", context)
             ?: AppSettings.DEFAULT_DAILY_REVIEW_MINUTES
+        // v20 之前的备份没有冷却期，回退默认 7 天。
+        val coolingDays = row.optionalInt("coolingPeriodDays", context)
+            ?: AppSettings.DEFAULT_COOLING_PERIOD_DAYS
         return AppSettings(
             id = row.optionalInt("id", context) ?: AppSettings.SINGLE_ROW_ID,
             dailyReviewMinutes = minutes.coerceIn(
                 AppSettings.MIN_DAILY_REVIEW_MINUTES,
                 AppSettings.MAX_DAILY_REVIEW_MINUTES,
+            ),
+            coolingPeriodDays = coolingDays.coerceIn(
+                AppSettings.MIN_COOLING_PERIOD_DAYS,
+                AppSettings.MAX_COOLING_PERIOD_DAYS,
             ),
         )
     }

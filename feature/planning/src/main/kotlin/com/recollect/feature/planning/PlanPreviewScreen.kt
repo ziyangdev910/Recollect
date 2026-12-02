@@ -287,13 +287,18 @@ fun PlanPreviewScreen(
         )
     }
 
-    // 打开已有计划时，若题库或每日复习时长在计划生成后发生变化，先询问是否重新生成。
-    if (viewModel.bankChanged || viewModel.settingsChanged) {
-        val bothChanged = viewModel.bankChanged && viewModel.settingsChanged
+    // 打开已有计划时，若题库、每日复习时长或同题复排冷却期在生成后发生变化，先询问是否重新生成。
+    if (viewModel.bankChanged || viewModel.settingsChanged || viewModel.coolingChanged) {
+        val changedReasons = buildList {
+            if (viewModel.bankChanged) add("题库")
+            if (viewModel.settingsChanged) add("每日复习时长")
+            if (viewModel.coolingChanged) add("同题复排冷却期")
+        }
         RecollectDialog(
             title = when {
-                bothChanged -> "计划已过期"
+                changedReasons.size > 1 -> "计划已过期"
                 viewModel.settingsChanged -> "复习时长已更新"
+                viewModel.coolingChanged -> "冷却期已更新"
                 else -> "题库已更新"
             },
             onDismissRequest = { viewModel.dismissPlanChanges() },
@@ -308,16 +313,7 @@ fun PlanPreviewScreen(
                 )
             },
         ) {
-            Text(
-                when {
-                    bothChanged ->
-                        "当前题库和每日复习时长都与上次生成计划时不同，是否重新生成计划？"
-                    viewModel.settingsChanged ->
-                        "当前每日复习时长与上次生成计划时不同，是否重新生成计划？"
-                    else ->
-                        "当前题库与上次生成计划时不同，是否重新生成计划？"
-                },
-            )
+            Text("当前${changedReasons.joinToString("、")}与上次生成计划时不同，是否重新生成计划？")
         }
     }
 

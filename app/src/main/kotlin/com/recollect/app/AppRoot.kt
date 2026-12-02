@@ -104,6 +104,7 @@ import com.recollect.feature.entry.NOTEBOOK_TONE_COUNT
 import com.recollect.feature.entry.SourceTagLibraryScreen
 import com.recollect.feature.entry.notebookTone
 import com.recollect.feature.entry.SourceTagLibraryViewModel
+import com.recollect.feature.planning.PlanChangeDismissalStore
 import com.recollect.feature.planning.PlanPreviewScreen
 import com.recollect.feature.planning.PlanPreviewUiState
 import com.recollect.feature.planning.PlanPreviewViewModel
@@ -189,10 +190,10 @@ fun AppRoot(
         }
     }
 
-    // 录入/编辑抽屉用 `imePadding` 自己避让键盘（保留顶栏）；系统默认会把整个窗口平移
-    // （本机解析为 adjustPan），与抽屉的 imePadding 叠加后会在输入框下方留下大块空白。
-    // 因此抽屉打开时显式要求 adjustResize（不让系统平移）；其余页面保持系统默认的
-    // adjustPan，由系统把获得焦点的输入框平移进可见区域。只改 adjust 位，保留其他状态位。
+    // 录入/编辑抽屉用 `imePadding` 把整个面板抬到键盘上方（保留顶栏）；系统默认会把
+    // 整个窗口平移（本机解析为 adjustPan），与抽屉的 imePadding 叠加后会在输入框下方
+    // 留下大块空白。因此抽屉打开时显式要求 adjustResize（不让系统平移）；其余页面保持
+    // 系统默认的 adjustPan，由系统把获得焦点的输入框平移进可见区域。只改 adjust 位。
     val hostView = LocalView.current
     val entryDrawerOpen = entryDrawerRequest != null
     LaunchedEffect(current, entryDrawerOpen) {
@@ -262,6 +263,7 @@ fun AppRoot(
     var showBackupDialog by remember(container) { mutableStateOf(false) }
     // 2026-11-27 用户要求：设置入口收进首页顶栏「更多」菜单，每日复习时长弹窗在此层管理。
     var showDailyMinutesDialog by remember(container) { mutableStateOf(false) }
+    var showCoolingDialog by remember(container) { mutableStateOf(false) }
 
     // 导入数据库：两个入口（导航栏「导入数据库」与系统「用其他方式打开」）
     // 共用同一个状态机；覆盖确认、失败提示与成功 Toast 都由它驱动。
@@ -295,16 +297,24 @@ fun AppRoot(
     // 顶部持有同一实例即可让“预览 → 打印 → 返回预览”复用原计划；
     // 只有再次从 Home/Entry 点击某个窗口时才递增 generation 重新生成。
     var planPreviewGeneration by remember(container) { mutableStateOf(0) }
+    // 「保持当前计划」的检查项指纹需要跨 PlanPreviewViewModel 实例保留：
+    // 从首页每次进入打印计划页都会重建 ViewModel，放在 ViewModel 内会丢失选择。
+    val planChangeDismissal = remember(container) { PlanChangeDismissalStore() }
     // 每日复习时长（schema v12，随备份导入/导出）；初始值先取默认，首页加载后覆盖。
     var dailyReviewMinutes by remember(container) {
         mutableStateOf(AppSettings.DEFAULT_DAILY_REVIEW_MINUTES)
     }
-    // 改设置后重建预览 ViewModel，让“下一份计划”用新的每日分钟数；
+    // 同题复排冷却期（schema v20，随备份导入/导出）；初始值先取默认，首页加载后覆盖。
+    var coolingPeriodDays by remember(container) {
+        mutableStateOf(AppSettings.DEFAULT_COOLING_PERIOD_DAYS)
+    }
+    // 改设置后重建预览 ViewModel，让“下一份计划”用新的每日分钟数与冷却期；
     // 已生成的计划不会被回溯修改（settings.md「变更生效」）。
     val planPreviewViewModel = remember(
         container,
         planPreviewGeneration,
         dailyReviewMinutes,
+        coolingPeriodDays,
     ) {
         PlanPreviewViewModel(
             session = container.planSession,
@@ -316,15 +326,18 @@ fun AppRoot(
             settingsFactory = { start, end, _ ->
                 PlanningSettings(planStartDate = start, planEndDate = end)
                     .withDailyMinutes(dailyReviewMinutes)
+                    .withCoolingDays(coolingPeriodDays)
             },
             currentQuestionBank = {
                 container.entryRepository.summaries()
                     .associate { it.questionId to it.updatedAt }
             },
-            // 每日复习时长变更后，打开已有计划时提示重新生成（2026-11-28 用户要求）。
+            // 每日复习时长或冷却期变更后，打开已有计划时提示重新生成（2026-11-28 / 2026-12-02 用户要求）。
             currentDailyMinutes = dailyReviewMinutes,
+            currentCoolingDays = coolingPeriodDays,
             onPrintJobAvailable = { container.printPlanSession.update(it) },
             documentGateway = container.planDocumentGateway,
+            changeDismissal = planChangeDismissal,
         )
     }
     val settingsScope = rememberCoroutineScope()
@@ -338,6 +351,20 @@ fun AppRoot(
                 dailyReviewMinutes = minutes.coerceIn(
                     AppSettings.MIN_DAILY_REVIEW_MINUTES,
                     AppSettings.MAX_DAILY_REVIEW_MINUTES,
+                )
+            }
+        }
+    }
+    val saveCoolingPeriodDays: (Int) -> Unit = { days ->
+        settingsScope.launch {
+            val saved = quietly {
+                container.settingsRepository.updateCoolingPeriodDays(days)
+                true
+            } ?: false
+            if (saved) {
+                coolingPeriodDays = days.coerceIn(
+                    AppSettings.MIN_COOLING_PERIOD_DAYS,
+                    AppSettings.MAX_COOLING_PERIOD_DAYS,
                 )
             }
         }
@@ -366,6 +393,8 @@ fun AppRoot(
         // 导入会覆盖设置，homeRefreshKey 变化时一并重读。
         dailyReviewMinutes = quietly { container.settingsRepository.dailyReviewMinutes() }
             ?: AppSettings.DEFAULT_DAILY_REVIEW_MINUTES
+        coolingPeriodDays = quietly { container.settingsRepository.coolingPeriodDays() }
+            ?: AppSettings.DEFAULT_COOLING_PERIOD_DAYS
         val summaries = quietly { container.entryRepository.summaries() }
         val categories = quietly { container.knowledgeCategoryRepository.categories() }
         if (categories != null) {
@@ -456,6 +485,8 @@ fun AppRoot(
                 is DemoDataResult.Success -> {
                     dailyReviewMinutes = quietly { container.settingsRepository.dailyReviewMinutes() }
                         ?: AppSettings.DEFAULT_DAILY_REVIEW_MINUTES
+                    coolingPeriodDays = quietly { container.settingsRepository.coolingPeriodDays() }
+                        ?: AppSettings.DEFAULT_COOLING_PERIOD_DAYS
                     refreshAfterDemoDataChange()
                     demoStore.markCompleted()
                     DemoSheetRenderer.clear(printContext)
@@ -572,6 +603,8 @@ fun AppRoot(
                 is DemoDataResult.Success -> {
                     dailyReviewMinutes = quietly { container.settingsRepository.dailyReviewMinutes() }
                         ?: AppSettings.DEFAULT_DAILY_REVIEW_MINUTES
+                    coolingPeriodDays = quietly { container.settingsRepository.coolingPeriodDays() }
+                        ?: AppSettings.DEFAULT_COOLING_PERIOD_DAYS
                     refreshAfterDemoDataChange()
                     resetDemoPresentationState()
                     navigator.resetTo(AppRoute.Home)
@@ -603,6 +636,8 @@ fun AppRoot(
             // 上次演示（包括手动重看）中断：已还原用户数据，立即刷新所有缓存。
             dailyReviewMinutes = quietly { container.settingsRepository.dailyReviewMinutes() }
                 ?: AppSettings.DEFAULT_DAILY_REVIEW_MINUTES
+            coolingPeriodDays = quietly { container.settingsRepository.coolingPeriodDays() }
+                ?: AppSettings.DEFAULT_COOLING_PERIOD_DAYS
             refreshAfterDemoDataChange()
         }
         if (demoStore.isCompleted()) return@LaunchedEffect
@@ -1061,6 +1096,7 @@ fun AppRoot(
                 visible = homeDrawerOpen,
                 versionName = container.appVersionName,
                 dailyReviewMinutes = dailyReviewMinutes,
+                coolingPeriodDays = coolingPeriodDays,
                 onDismiss = { homeDrawerOpen = false },
                 onProgress = {
                     homeDrawerOpen = false
@@ -1069,6 +1105,10 @@ fun AppRoot(
                 onDailyMinutes = {
                     homeDrawerOpen = false
                     showDailyMinutesDialog = true
+                },
+                onCoolingPeriod = {
+                    homeDrawerOpen = false
+                    showCoolingDialog = true
                 },
                 onImport = {
                     homeDrawerOpen = false
@@ -1299,6 +1339,18 @@ fun AppRoot(
                 )
             }
 
+            // 左侧抽屉中的同题复排冷却期设置（2026-12-02 用户要求）。
+            if (showCoolingDialog) {
+                CoolingPeriodDialog(
+                    current = coolingPeriodDays,
+                    onDismiss = { showCoolingDialog = false },
+                    onConfirm = { days ->
+                        showCoolingDialog = false
+                        saveCoolingPeriodDays(days)
+                    },
+                )
+            }
+
             // 首次复习演示的黑底聚焦层：作为根级最后一个子节点叠加在所有页面之上。
             // 蒙层只压暗高亮区域之外；用户亲自点击真实控件，操作成功后由状态机推进。
             DemoTourOverlay(
@@ -1385,7 +1437,58 @@ private fun DailyReviewMinutesDialog(
             },
         )
         Text(
-            text = "决定每天能安排多少分钟的复习内容。当天需复习题目总耗时超出复习时长时会被推迟到后续日期。" +
+            text = "决定每天能安排多少分钟的复习内容。当天需复习题目总耗时超出复习时长时会被推迟到后续日期。\n" +
+                "修改后对下一份生成的计划生效，已生成或已打印的计划不变。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * 修改「同题复排冷却期」的悬浮窗（2026-12-02 用户要求）。
+ *
+ * 输入框只接受数字并限制 1～30 天；文本框下方简要说明该设置的作用与生效时机。
+ */
+@Composable
+private fun CoolingPeriodDialog(
+    current: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var text by remember(current) { mutableStateOf(current.toString()) }
+    val value = text.toIntOrNull()
+    val valid = value != null &&
+        value in AppSettings.MIN_COOLING_PERIOD_DAYS..AppSettings.MAX_COOLING_PERIOD_DAYS
+    RecollectDialog(
+        title = "设置同题复排冷却期",
+        onDismissRequest = onDismiss,
+        scrollable = true,
+        actions = {
+            RecollectDialogAction(text = "取消", onClick = onDismiss)
+            RecollectDialogAction(
+                text = "保存",
+                enabled = valid,
+                onClick = { value?.let(onConfirm) },
+            )
+        },
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { input -> text = input.filter(Char::isDigit).take(2) },
+            singleLine = true,
+            label = { Text("同题复排冷却期（天）") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = text.isNotEmpty() && !valid,
+            supportingText = if (text.isNotEmpty() && !valid) {
+                { Text("请输入 ${AppSettings.MIN_COOLING_PERIOD_DAYS}～${AppSettings.MAX_COOLING_PERIOD_DAYS} 之间的天数") }
+            } else {
+                null
+            },
+        )
+        Text(
+            text = "一道题复习过后，需要间隔这么多天才会再次排入计划。冷却期内即使关联知识点已经到期，" +
+                "该题也会顺延到后续日期，避免同一道题在短期内反复出现。\n" +
                 "修改后对下一份生成的计划生效，已生成或已打印的计划不变。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

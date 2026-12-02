@@ -37,4 +37,10 @@ data class Plan(
      */
     @ColumnInfo(defaultValue = "0")
     val dailyMinutes: Int = 0,
+    /**
+     * 生成计划时使用的同题复排冷却期（天，schema v21）。
+     * 0 表示旧计划未记录；设置变更后进入打印计划页据此提示重新生成。
+     */
+    @ColumnInfo(defaultValue = "0")
+    val coolingDays: Int = 0,
 )

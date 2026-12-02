@@ -64,6 +64,8 @@ import com.recollect.data.room.migration.RecollectMigrations
  * v17 给计划头增加 `dailyMinutes`（生成时的每日复习时长，2026-11-28 用户要求）。
  * v18 给来源标签增加所属学科 `categoryId`（复用知识点分类，2026-11-28 用户要求）。
  * v19 把来源名称唯一性改为「学科内唯一」，允许不同学科重名（2026-11-28 用户要求）。
+ * v20 给 `app_settings` 增加 `coolingPeriodDays`（同题复排冷却期，2026-12-02 用户要求）。
+ * v21 给 `plan` 增加 `coolingDays`（生成时的同题复排冷却期，2026-12-02 用户要求）。
  * 不允许 destructive migration。
  */
 @Database(
@@ -128,12 +130,12 @@ abstract class RecollectDatabase : RoomDatabase() {
 
     abstract fun noteAttachmentItemDao(): NoteAttachmentItemDao
 
-    /** 应用设置单行表（每日复习时长，schema v12）。 */
+    /** 应用设置单行表（每日复习时长、同题复排冷却期，schema v12 / v20）。 */
     abstract fun appSettingsDao(): AppSettingsDao
 
     companion object {
         /** Room schema 版本；备份 JSON 的 `roomSchemaVersion` 直接取此值（backup.md）。 */
-        const val SCHEMA_VERSION = 19
+        const val SCHEMA_VERSION = 21
 
         const val DATABASE_NAME = "recollect.db"
 

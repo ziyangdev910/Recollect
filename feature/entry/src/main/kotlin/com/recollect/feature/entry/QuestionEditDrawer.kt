@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +64,7 @@ import com.recollect.data.room.repository.EntryDraft
 import com.recollect.data.room.repository.EntrySummary
 import com.recollect.data.room.repository.KnowledgeCategoryItem
 import com.recollect.data.room.repository.KnowledgePointTag
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
@@ -94,61 +96,93 @@ fun QuestionEditDrawer(
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel, questionId, prefill) { viewModel.load(questionId, prefill) }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding(),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Surface(
+    val density = LocalDensity.current
+    val drawerCornerRadius = 26.dp
+    // 记录抽屉面板顶部在根坐标中的位置，用于绘制下方的不透明补底。
+    var sheetTopPx by remember { mutableStateOf(-1) }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // 键盘弹出、系统整窗平移或 IME inset 在动画中出现短暂偏差时，
+        // 抽屉底边与键盘之间可能露出一条缝。这里在抽屉背后、从面板顶部
+        // （避开上方圆角）一直铺到窗口底部画一块同色不透明面板，
+        // 缝隙处只会看到抽屉颜色，不会露出透明/压暗区域。
+        if (sheetTopPx >= 0) {
+            val coverTopPx = sheetTopPx +
+                with(density) { drawerCornerRadius.toPx() }.roundToInt()
+            val coverHeightPx = (constraints.maxHeight - coverTopPx).coerceAtLeast(0)
+            if (coverHeightPx > 0) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(with(density) { coverHeightPx.toDp() }),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                ) {}
+            }
+        }
+
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxHeight * 0.92f)
-                // 抽屉自身消费空白处的点击，避免穿透到背后的蒙层把抽屉关掉。
-                .pointerInput(Unit) { detectTapGestures { } },
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 3.dp,
-            shadowElevation = 20.dp,
+                .fillMaxSize()
+                // 整个抽屉随键盘上移，底边贴住键盘顶部。
+                .imePadding(),
+            contentAlignment = Alignment.BottomCenter,
         ) {
-            when (val state = viewModel.state) {
-                UiState.Loading -> DrawerMessage {
-                    CircularProgressIndicator(modifier = Modifier.padding(24.dp))
-                }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight * 0.92f)
+                    .onGloballyPositioned {
+                        val top = it.boundsInRoot().top.roundToInt()
+                        if (top != sheetTopPx) sheetTopPx = top
+                    }
+                    // 抽屉自身消费空白处的点击，避免穿透到背后的蒙层把抽屉关掉。
+                    .pointerInput(Unit) { detectTapGestures { } },
+                shape = RoundedCornerShape(topStart = drawerCornerRadius, topEnd = drawerCornerRadius),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp,
+                shadowElevation = 20.dp,
+            ) {
+                when (val state = viewModel.state) {
+                    UiState.Loading -> DrawerMessage {
+                        CircularProgressIndicator(modifier = Modifier.padding(24.dp))
+                    }
 
-                UiState.Empty -> DrawerMessage {
-                    Text("题目不存在或已被删除。")
-                    TextButton(onClick = onDismiss) { Text("关闭") }
-                }
-
-                is UiState.Error -> DrawerMessage {
-                    Text(
-                        text = state.message,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (state.retryable) {
-                            TextButton(onClick = {
-                                scope.launch { viewModel.load(questionId, prefill) }
-                            }) {
-                                Text("重试")
-                            }
-                        }
+                    UiState.Empty -> DrawerMessage {
+                        Text("题目不存在或已被删除。")
                         TextButton(onClick = onDismiss) { Text("关闭") }
                     }
-                }
 
-                is UiState.Content -> QuestionDrawerForm(
-                    viewModel = viewModel,
-                    sourceTagViewModel = sourceTagViewModel,
-                    knowledgePointViewModel = knowledgePointViewModel,
-                    content = state.data,
-                    initialSubjectCategoryId = initialSubjectCategoryId,
-                    tourFocus = tourFocus,
-                    onTourTarget = onTourTarget,
-                    onDismiss = onDismiss,
-                    onSaved = onSaved,
-                )
+                    is UiState.Error -> DrawerMessage {
+                        Text(
+                            text = state.message,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (state.retryable) {
+                                TextButton(onClick = {
+                                    scope.launch { viewModel.load(questionId, prefill) }
+                                }) {
+                                    Text("重试")
+                                }
+                            }
+                            TextButton(onClick = onDismiss) { Text("关闭") }
+                        }
+                    }
+
+                    is UiState.Content -> QuestionDrawerForm(
+                        viewModel = viewModel,
+                        sourceTagViewModel = sourceTagViewModel,
+                        knowledgePointViewModel = knowledgePointViewModel,
+                        content = state.data,
+                        initialSubjectCategoryId = initialSubjectCategoryId,
+                        tourFocus = tourFocus,
+                        onTourTarget = onTourTarget,
+                        onDismiss = onDismiss,
+                        onSaved = onSaved,
+                    )
+                }
             }
         }
     }
@@ -568,7 +602,7 @@ private fun QuestionDrawerForm(
                     )
                 }
                 if (currentPageCode < 1) {
-                    FieldError("请填写不小于 1 的页码。")
+                    FieldError(if (hasSource) "请填写不小于 1 的页码。" else "请填写不小于 1 的试卷编号。")
                 }
                 if (!minutesValid) {
                     FieldError("复习时长需在 1～${EntryDraft.MAX_REVIEW_MINUTES} 分钟之间。")

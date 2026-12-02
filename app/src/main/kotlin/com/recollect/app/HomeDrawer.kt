@@ -55,9 +55,11 @@ internal fun HomeDrawer(
     visible: Boolean,
     versionName: String,
     dailyReviewMinutes: Int,
+    coolingPeriodDays: Int,
     onDismiss: () -> Unit,
     onProgress: () -> Unit,
     onDailyMinutes: () -> Unit,
+    onCoolingPeriod: () -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
     onGuide: () -> Unit,
@@ -133,6 +135,13 @@ internal fun HomeDrawer(
                         modifier = Modifier.onGloballyPositioned {
                             onDailyMinutesBounds(it.boundsInRoot())
                         },
+                        enabled = !locked,
+                    )
+                    DrawerMenuItem(
+                        iconRes = R.drawable.ic_cooldown,
+                        label = "同题复排冷却期",
+                        trailingText = "$coolingPeriodDays 天",
+                        onClick = onCoolingPeriod,
                         enabled = !locked,
                     )
                     DrawerDivider()

@@ -86,7 +86,9 @@
 - **裁决**：2026-11-15 用户选择 **D**。
 - **落地**：`DefaultScheduler` 在入口 `require(coolingPeriodDays >= 0)`；`isInCoolingPeriod` 以 `coolingPeriodDays > 0` 短路，**0 无条件关闭冷却**（即使记录的实际复习日晚于目标日），负数抛 `IllegalArgumentException`。`scheduler.md`、`planning.md`、`settings.md` 同步语义：设置页固定 7 天，0 仅内部/测试使用。
 - **测试**：`S-22 zero cooling period disables cooling and negative is illegal`。
-- **裁决前禁止事项（已解除）**：不再适用；不得把冷却天数改成用户可配或修改 D-04 的默认值。
+- **裁决前禁止事项（已解除）**：不再适用。
+- **2026-12-02 更新**：用户明确要求把冷却天数改为可配置（设置 1～30 天，默认 7，schema v20），
+  取代本条的“设置页固定 7 天”限制；调度器 0 = 关闭、负数非法的内部语义保持不变。
 
 ### C-058 “>4 必报错”与“空范围/归档题”的优先级（已裁决：方案 A）
 

@@ -80,6 +80,8 @@ data class StoredPlan(
     val deferredRecords: List<PlanDeferredRecord> = emptyList(),
     /** 生成计划时使用的每日复习时长（分钟）；0 表示旧计划未记录（schema v17）。 */
     val dailyMinutes: Int = 0,
+    /** 生成计划时使用的同题复排冷却期（天）；0 表示旧计划未记录（schema v21）。 */
+    val coolingDays: Int = 0,
 )
 
 data class StoredPlanPage(
@@ -155,6 +157,7 @@ class RoomPlanRepository(
                     ),
                     deferred = PlanDeferredJson.encode(draft.deferredRecords),
                     dailyMinutes = draft.dailyMinutes,
+                    coolingDays = draft.coolingDays,
                 ),
             )
             draft.supersedesPlanId?.let { oldPlanId ->
@@ -246,6 +249,7 @@ class RoomPlanRepository(
         renderMeta = PlanRenderMetaJson.decode(renderMeta),
         deferredRecords = PlanDeferredJson.decode(deferred),
         dailyMinutes = dailyMinutes,
+        coolingDays = coolingDays,
     )
 
     /**

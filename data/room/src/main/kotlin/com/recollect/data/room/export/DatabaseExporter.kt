@@ -57,7 +57,7 @@ class RoomDatabaseExporter(
         val tombstones = backupDao.tombstones()
         val numberSequences = backupDao.numberSequences()
         val sourceTags = backupDao.sourceTags()
-        // v12：即使旧库没有设置行，也导出默认行，保证备份始终含「每日复习时长」。
+        // v12：即使旧库没有设置行，也导出默认行，保证备份始终含每日复习时长与冷却期。
         val appSettings = backupDao.appSettings().ifEmpty {
             listOf(com.recollect.data.room.entity.AppSettings())
         }
@@ -207,6 +207,8 @@ class RoomDatabaseExporter(
         "renderMeta" to renderMeta.asJsonString(),
         "deferred" to deferred.asJsonString(),
         "dailyMinutes" to dailyMinutes.asJsonNumber(),
+        // v21：计划生成时的同题复排冷却期；旧备份缺少该字段时导入端记 0（未知）。
+        "coolingDays" to coolingDays.asJsonNumber(),
     )
 
     private fun com.recollect.data.room.entity.PlanPage.toJson() = jsonObject(
@@ -253,6 +255,8 @@ class RoomDatabaseExporter(
     private fun com.recollect.data.room.entity.AppSettings.toJson() = jsonObject(
         "id" to id.asJsonNumber(),
         "dailyReviewMinutes" to dailyReviewMinutes.asJsonNumber(),
+        // v20：同题复排冷却期；旧备份缺少该字段时导入端回退默认 7 天。
+        "coolingPeriodDays" to coolingPeriodDays.asJsonNumber(),
     )
 
     private fun java.time.LocalDate?.asJsonDate(): JsonValue = this?.toString().asJsonString()

@@ -90,7 +90,7 @@ enum class DeferReason { COOLING, TIME_OVERFLOW, UNRESOLVED_KNOWLEDGE }  // C-05
 - **输入唯一性（C-056 方案 A）**：`knowledgeStates` 的 `id`、`questions` 的 `id`、每条 `linkedKnowledgeIds` 内的 `id` 均必须唯一，由 `data:room` 在构造 DTO 时保证（见 `repository.md`）；重复输入的调度行为不在本规格定义范围内，scheduler 不做去重/合并。
 - **关联完整性（C-055 方案 C）**：未归档题目的 `linkedKnowledgeIds` 中只要有任一 id 在 `knowledgeStates` 中找不到，整题跳过，不进入候选，并生成 `DeferredItem(q.id, UNRESOLVED_KNOWLEDGE, knowledgePointIds = 未解析 id 字典序升序, targetNextDueDates = emptyMap())`；该记录必须出现在 `PlanResult.deferred` 中，供规划层展示。
 - **校验优先级（C-058 方案 A）**：先校验 `coolingPeriodDays` 非负；空日期范围随后短路为全空 `PlanResult`；每道题先跳过 `archived`，再对未归档题校验关联数量 > 4（抛 `IllegalArgumentException`）与关联完整性。归档题与空范围不触发关联校验。
-- **冷却天数（C-057 方案 D）**：`coolingPeriodDays = 0` 表示关闭冷却（正常参与排程）；负数非法，抛 `IllegalArgumentException`。默认 7 天，设置页不开放用户修改（见 `settings.md`）。
+- **冷却天数（C-057 方案 D；2026-12-02 用户要求调整）**：`coolingPeriodDays = 0` 表示关闭冷却（正常参与排程）；负数非法，抛 `IllegalArgumentException`。默认 7 天，设置界面允许在 1～30 天之间修改（不含 0，见 `settings.md`）；修改只影响下一份生成的计划。
 - **hasTierGap**：比较 triggered 知识点与所有**非 triggered 的 printable 关联知识点**（`!dormant && activeQuestionCount > 0`）；只要存在档位差 ≥ 1 即为 `true`；没有可比较对象（不存在非 triggered 的 printable 关联知识点）时为 `false`。同一题内多个 triggered 知识点之间的档位差不计入（C-054 方案 A），由 `groupTier` 与组内分数体现。
 - **日期范围**：`dateRange.start > dateRange.endInclusive` 时返回空 `PlanResult`（`dailyAssignments` 与 `deferred` 都为空），不抛异常。
 - **容量与时长**：`dailyAvailableMinutes` 缺失按 0，负值也按 0；`estimatedReviewMinutes` 缺失或 <= 0 按 15。

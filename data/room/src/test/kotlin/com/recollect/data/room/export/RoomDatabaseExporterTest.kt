@@ -46,7 +46,7 @@ class RoomDatabaseExporterTest {
 
         assertEquals("recollect-20261122-1605.json", document.fileName)
         assertContains(document.json, "\"backupFormatVersion\": 1")
-        assertContains(document.json, "\"roomSchemaVersion\": 19")
+        assertContains(document.json, "\"roomSchemaVersion\": 21")
         assertContains(document.json, "\"appVersionName\": \"0.1.0\"")
         assertContains(document.json, "\"exportedAt\": \"2026-11-22T08:05:00Z\"")
         listOf(
@@ -66,9 +66,10 @@ class RoomDatabaseExporterTest {
             assertContains(document.json, "\"$key\": []")
             assertEquals(0, document.entityCounts[key])
         }
-        // v12：即使库中没有设置行，也必须导出默认的「每日复习时长」。
+        // v12/v20：即使库中没有设置行，也必须导出默认的每日复习时长与同题复排冷却期。
         assertContains(document.json, "\"appSettings\"")
         assertContains(document.json, "\"dailyReviewMinutes\": 60")
+        assertContains(document.json, "\"coolingPeriodDays\": 7")
         assertEquals(1, document.entityCounts[RoomDatabaseExporter.KEY_APP_SETTINGS])
         assertFalse(document.json.contains("pendingFeedback"))
         assertFalse(document.json.contains("scanSession"))
@@ -168,6 +169,7 @@ class RoomDatabaseExporterTest {
                     printedAt = Instant.parse("2026-11-16T08:00:00Z"),
                     supersededBy = null,
                     dailyMinutes = 45,
+                    coolingDays = 7,
                 ),
             ),
             planPages = listOf(
@@ -210,6 +212,9 @@ class RoomDatabaseExporterTest {
                     categoryId = "cat-math",
                 ),
             ),
+            appSettings = listOf(
+                AppSettings(dailyReviewMinutes = 45, coolingPeriodDays = 3),
+            ),
         )
 
         val document = exporter(dao).export()
@@ -239,10 +244,15 @@ class RoomDatabaseExporterTest {
         assertContains(document.json, "\"lastIssued\": 3")
         assertContains(document.json, "\"status\": \"PRINTED\"")
         assertContains(document.json, "\"dailyMinutes\": 45")
+        // v21：计划生成时的冷却期随备份导出。
+        assertContains(document.json, "\"coolingDays\": 7")
         assertContains(document.json, "\"categoryId\": \"cat-chinese\"")
         // v18：来源标签导出来源所属学科。
         assertContains(document.json, "\"categoryId\": \"cat-math\"")
         assertContains(document.json, "\"name\": \"语文\"")
+        // v20：同题复排冷却期随应用设置导出。
+        assertContains(document.json, "\"dailyReviewMinutes\": 45")
+        assertContains(document.json, "\"coolingPeriodDays\": 3")
         // v15：分类封面按可选字段导出；旧分类为 null 时不写这两个键。
         assertContains(document.json, "\"coverTone\": 2")
         assertContains(document.json, "\"coverIcon\": \"book\"")

@@ -146,3 +146,11 @@ flowchart TD
 
 **问 3：删除可重建快照会影响规划吗？**
 答：不会影响 `plan()`。`PlanPage`/`knowledgeRows` 是打印快照，删除后下次打印可重建；但已打印旧稿的回读、手动回退会失效，需要重印。`PendingFeedback` 删除只影响未完成确认，不影响规划；清空 `Question.pageId/qrPayload` 只影响回读，不影响调度。
+
+> 2026-12-02 用户要求：`app_settings`（schema v20）新增 `coolingPeriodDays`（同题复排冷却期，默认 7，1～30），
+> 由首页左侧抽屉的「同题复排冷却期」悬浮窗修改，随备份导出/导入；生成计划时经 `PlanningSettings.withCoolingDays`
+> 传给调度器，只影响下一份生成的计划，已生成或已打印的计划不变。
+
+> 2026-12-02 计划头新增 `plan.coolingDays`（schema v21，生成时的同题复排冷却期，旧计划 0 表示未知）。
+> 打开已有计划时同时比较题库、`dailyMinutes` 与 `coolingDays`；选择「保持当前计划」后记录检查项指纹，
+> 指纹不变不重复询问，任一检查项再次变化后重新询问。

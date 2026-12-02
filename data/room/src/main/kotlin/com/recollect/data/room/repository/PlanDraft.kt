@@ -37,6 +37,8 @@ data class PlanDraft(
     val supersedesPlanId: String? = null,
     /** 生成计划时使用的每日复习时长（分钟）；0 表示未提供（schema v17）。 */
     val dailyMinutes: Int = 0,
+    /** 生成计划时使用的同题复排冷却期（天）；0 表示未提供（schema v21）。 */
+    val coolingDays: Int = 0,
 ) {
     companion object {
         /**
@@ -56,6 +58,7 @@ data class PlanDraft(
             renderMetaByQuestionId: Map<String, PlanRenderMeta> = emptyMap(),
             supersedesPlanId: String? = null,
             dailyMinutes: Int = 0,
+            coolingDays: Int = 0,
         ): PlanDraft = when (result) {
             is PaginationResult.Failure -> throw PlanGenerationException(result.code, result.message)
             is PaginationResult.Success -> PlanDraft(
@@ -76,6 +79,7 @@ data class PlanDraft(
                 renderMetaByQuestionId = renderMetaByQuestionId,
                 supersedesPlanId = supersedesPlanId,
                 dailyMinutes = dailyMinutes,
+                coolingDays = coolingDays,
             )
         }
     }

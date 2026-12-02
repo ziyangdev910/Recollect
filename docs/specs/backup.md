@@ -59,12 +59,18 @@
 
 > 2026-11-23 回写：v12 的应用设置单行表 `app_settings`（每日复习时长）纳入导出，
 > 对应 `appSettings`（固定 1 行；库中无行时导出默认 60 分钟）。
+>
+> 2026-12-02 回写：v20 的 `appSettings` 每行新增 `coolingPeriodDays`（同题复排冷却期，1～30 天，默认 7）；
+> 新备份写入该字段，旧备份缺少时导入端回退默认 7 天。
 
 > 2026-11-23 回写：v13 的知识点分类 `knowledge_category` 纳入导出，对应
 > `knowledgeCategories`；`knowledgePoints` 每行新增 `categoryId`。旧备份缺少该键时，
 > 导入端补默认 11 个分类并把知识点归入「语文」。
 
 > 2026-11-28 回写：v17 的计划头 `plan` 新增 `dailyMinutes`（生成时的每日复习时长）；
+> 新备份写入该字段，旧备份缺少时为 0（未知），不影响导入。
+>
+> 2026-12-02 回写：v21 的计划头 `plan` 新增 `coolingDays`（生成时的同题复排冷却期）；
 > 新备份写入该字段，旧备份缺少时为 0（未知），不影响导入。
 
 > 2026-11-28 回写：v18 的来源标签 `source_tag` 新增 `categoryId`（所属学科，复用知识点分类）；
@@ -160,7 +166,7 @@ data class ImportReport(
   - `KnowledgePointTombstone`
   - `KnowledgeNumberSequence`
   - `SourceTag`（v9 来源标签库；v18 起每行携带 `categoryId`，导入时校验学科存在，缺失归「语文」）
-  - `AppSettings`（v12 应用设置，键 `appSettings`：每日复习时长）
+  - `AppSettings`（v12 应用设置，键 `appSettings`：每日复习时长；v20 增加同题复排冷却期 `coolingPeriodDays`）
   - `KnowledgeCategory`（v13 知识点分类，键 `knowledgeCategories`；`KnowledgePoint` 行携带 `categoryId`）
 - **不导出** `PendingFeedback` 与 `CoolingOverrideEvent`：前者是人工确认前的临时状态，未确认决策不得通过备份绕过 R-04（C-031 明确排除）；后者是一次性冷却覆盖操作，导入后重新触发即可（C-008 方案二）。
 - 含归档与休眠状态。

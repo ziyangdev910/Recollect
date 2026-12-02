@@ -210,9 +210,10 @@ class GeneratePlanUseCase(
             weekEndDate = settings.planEndDate,
             renderMetaByQuestionId = renderMetaByQuestionId,
             supersedesPlanId = supersedesPlanId,
-            // 计划头记录生成时的每日复习时长；UI 设置变更后进入打印页据此提示重新生成。
+            // 计划头记录生成时的每日复习时长与冷却期；UI 设置变更后进入打印页据此提示重新生成。
             dailyMinutes = settings.dailyAvailableMinutes.values.firstOrNull()
                 ?: DEFAULT_DAILY_MINUTES,
+            coolingDays = settings.coolingPeriodDays,
         )
         planRepository.savePlan(draft)
 

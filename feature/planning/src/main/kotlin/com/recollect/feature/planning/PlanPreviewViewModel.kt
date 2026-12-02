@@ -48,6 +48,45 @@ sealed interface PlanPdfPreviewState {
 }
 
 /**
+ * 计划变更检测的输入快照，用于判断「询问过一次之后数据是否又变了」。
+ *
+ * 范围、题库、已处理题目与两个设置项任何一个变化都会让指纹不同。
+ */
+internal data class PlanChangeFingerprint(
+    /** 计划号：新计划不能沿用旧计划的“保持当前计划”选择。 */
+    val planId: String,
+    val startDate: LocalDate,
+    val endDate: LocalDate,
+    val bank: Map<String, Instant>?,
+    val handledQuestionIds: Set<String>,
+    val dailyMinutes: Int,
+    val coolingDays: Int,
+)
+
+/**
+ * 跨 [PlanPreviewViewModel] 实例保存「保持当前计划」时的检查项指纹。
+ *
+ * 从首页再次进入打印计划页会重建 ViewModel（`planPreviewGeneration` 递增）；
+ * 若把指纹只放在 ViewModel 内，重新进入就会再次询问。由 `AppRoot` 持有本对象并传给
+ * 每个新 ViewModel，才能在数据未再次变化时保持沉默。
+ */
+class PlanChangeDismissalStore {
+    private var fingerprint: PlanChangeFingerprint? = null
+
+    internal fun matches(candidate: PlanChangeFingerprint): Boolean =
+        fingerprint == candidate
+
+    internal fun remember(candidate: PlanChangeFingerprint) {
+        fingerprint = candidate
+    }
+
+    /** 显式重新生成后清除；新计划与此前的“保持当前计划”选择无关。 */
+    internal fun clear() {
+        fingerprint = null
+    }
+}
+
+/**
  * PlanPreview 状态持有者（手写 ViewModel，不引入 lifecycle-viewmodel 依赖）。
  *
  * 不持有 `Context`（R-03）；计划生成失败按 C-047 映射为可重试 [UiError]。
@@ -73,10 +112,14 @@ class PlanPreviewViewModel(
     private val currentQuestionBank: suspend () -> Map<String, Instant>? = { null },
     /** 当前每日复习时长（分钟）；0 表示未知。与计划头记录值不同时提示重新生成。 */
     private val currentDailyMinutes: Int = 0,
+    /** 当前同题复排冷却期（天）；0 表示未知。与计划头记录值不同时提示重新生成。 */
+    private val currentCoolingDays: Int = 0,
     /** 计划成功后把同一份 `PrintJob` 交给打印稿预览/分享；失败/空态时清空，避免打印旧计划。 */
     private val onPrintJobAvailable: (PrintJob?) -> Unit = {},
     /** 打印稿预览、分享与演示回写端口；为 null 时不渲染 PDF 预览。 */
     private val documentGateway: PlanDocumentGateway? = null,
+    /** 「保持当前计划」的跨实例记忆；生产路径由 `AppRoot` 提供，测试可独立注入。 */
+    private val changeDismissal: PlanChangeDismissalStore = PlanChangeDismissalStore(),
 ) {
 
     /**
@@ -145,8 +188,13 @@ class PlanPreviewViewModel(
     var settingsChanged by mutableStateOf(false)
         private set
 
+    /** 加载到已有计划、且同题复排冷却期与生成时不同；页面据此询问是否重新生成。 */
+    var coolingChanged by mutableStateOf(false)
+        private set
+
     private var initialRangeResolved = initialStartDate != null && initialEndDate != null
-    private var dismissedChangeRange: Pair<LocalDate, LocalDate>? = null
+    /** 最近一次检测时看到的指纹；用户选择「保持当前计划」时写入 [changeDismissal]。 */
+    private var observedChangeFingerprint: PlanChangeFingerprint? = null
     private var currentPrintJob: PrintJob? = null
 
     /**
@@ -165,6 +213,7 @@ class PlanPreviewViewModel(
         endDate = safeEnd
         bankChanged = false
         settingsChanged = false
+        coolingChanged = false
         open(regenerate = false)
     }
 
@@ -210,15 +259,23 @@ class PlanPreviewViewModel(
     suspend fun regenerate() {
         bankChanged = false
         settingsChanged = false
-        dismissedChangeRange = null
+        coolingChanged = false
+        changeDismissal.clear()
+        observedChangeFingerprint = null
         open(regenerate = true)
     }
 
-    /** 用户选择沿用当前计划：关闭提示，本轮不再就同一日期范围重复询问。 */
+    /**
+     * 用户选择沿用当前计划：关闭提示；被检查的数据没有再次变化时不再重复询问。
+     * 任一检查项（题库 / 计划范围 / 每日复习时长 / 冷却期）再次变化后会重新询问。
+     */
     fun dismissPlanChanges() {
-        if (bankChanged || settingsChanged) dismissedChangeRange = startDate to endDate
+        if (bankChanged || settingsChanged || coolingChanged) {
+            observedChangeFingerprint?.let(changeDismissal::remember)
+        }
         bankChanged = false
         settingsChanged = false
+        coolingChanged = false
     }
 
     /**
@@ -270,6 +327,8 @@ class PlanPreviewViewModel(
         state = PlanPreviewUiState.Loading
         bankChanged = false
         settingsChanged = false
+        coolingChanged = false
+        observedChangeFingerprint = null
         currentPrintJob = null
         onPrintJobAvailable(null)
         val settings = settingsFactory(startDate, endDate, LocalDate.now(clock))
@@ -373,19 +432,38 @@ class PlanPreviewViewModel(
      * 已有计划是否与当前数据不一致：
      * - 题库：任一未归档题目在计划生成后被新增/编辑（`updatedAt` 晚于计划 `createdAt`），
      *   或计划中已排入/推迟/告警的题目现在被归档；
-     * - 每日复习时长：计划头记录了生成时的分钟数，且与当前设置不同。
+     * - 每日复习时长：计划头记录了生成时的分钟数，且与当前设置不同；
+     * - 同题复排冷却期：计划头记录了生成时的天数，且与当前设置不同。
      *
-     * 旧计划（v17 前）的 `dailyMinutes` 为 0（未知），不据此提示，避免误报。
+     * 旧计划（v17/v21 前）的对应字段为 0（未知），不据此提示，避免误报。
+     *
+     * 用户上次选择「保持当前计划」后，只要检查项指纹不变就不再询问；任一输入再次变化
+     * （题库、范围、时长或冷却期）会重新检测并再次询问。
      */
     private suspend fun detectPlanChanges(
         existingPlan: StoredPlan,
         handledQuestionIds: Set<String>,
     ) {
-        if (dismissedChangeRange == (startDate to endDate)) return
-        detectBankChanged(existingPlan, handledQuestionIds)
+        val bank = quietly { currentQuestionBank() }
+        val fingerprint = PlanChangeFingerprint(
+            planId = existingPlan.planId,
+            startDate = startDate,
+            endDate = endDate,
+            bank = bank,
+            handledQuestionIds = handledQuestionIds,
+            dailyMinutes = currentDailyMinutes,
+            coolingDays = currentCoolingDays,
+        )
+        observedChangeFingerprint = fingerprint
+        if (changeDismissal.matches(fingerprint)) return
+
+        detectBankChanged(existingPlan, handledQuestionIds, bank)
         settingsChanged = currentDailyMinutes > 0 &&
             existingPlan.dailyMinutes > 0 &&
             existingPlan.dailyMinutes != currentDailyMinutes
+        coolingChanged = currentCoolingDays > 0 &&
+            existingPlan.coolingDays > 0 &&
+            existingPlan.coolingDays != currentCoolingDays
     }
 
     /**
@@ -395,9 +473,15 @@ class PlanPreviewViewModel(
      * 计划题目做集合比较。这里只判断两类真实变化：
      * - 任一未归档题目在计划生成后被新增/编辑（`updatedAt` 晚于计划 `createdAt`）；
      * - 计划中已排入/推迟/告警的题目现在被归档（`handledQuestionIds` 中已不在题库）。
+     *
+     * [bank] 为 null 表示读取失败：不据此判定题库变化。
      */
-    private suspend fun detectBankChanged(existingPlan: StoredPlan, handledQuestionIds: Set<String>) {
-        val bank = quietly { currentQuestionBank() } ?: return
+    private fun detectBankChanged(
+        existingPlan: StoredPlan,
+        handledQuestionIds: Set<String>,
+        bank: Map<String, Instant>?,
+    ) {
+        if (bank == null) return
         val editedOrAdded = bank.values.any { it.isAfter(existingPlan.createdAt) }
         val plannedQuestionRemoved = handledQuestionIds.any { it !in bank.keys }
         bankChanged = editedOrAdded || plannedQuestionRemoved

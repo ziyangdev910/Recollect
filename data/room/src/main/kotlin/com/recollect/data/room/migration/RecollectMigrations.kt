@@ -23,6 +23,8 @@ import com.recollect.data.room.entity.KnowledgeCategoryDefaults
  * 种入 11 个默认分类，已有知识点统一回填到「语文」。
  * v14 给 `question` 与 `knowledge_point` 增加 `updatedAt`（用户修改时间），
  * 旧数据回填为各自的 `createdAt`；题库与知识点列表据此倒序展示。
+ * v20 给 `app_settings` 增加 `coolingPeriodDays`（同题复排冷却期），旧库按默认 7 天补齐。
+ * v21 给 `plan` 增加 `coolingDays`（生成时的同题复排冷却期），旧计划为 0（未知）。
  */
 object RecollectMigrations {
 
@@ -436,6 +438,32 @@ object RecollectMigrations {
         }
     }
 
+    /**
+     * schema 19 → 20（2026-12-02 用户要求）：应用设置增加「同题复排冷却期」天数。
+     *
+     * 旧库统一使用默认 7 天；新库写入默认行，保证升级后导出文件立即包含该字段。
+     */
+    val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `app_settings` ADD COLUMN `coolingPeriodDays` INTEGER NOT NULL DEFAULT 7",
+            )
+        }
+    }
+
+    /**
+     * schema 20 → 21（2026-12-02 用户要求）：计划头记录生成时的同题复排冷却期。
+     *
+     * 旧计划为 0（未知）；冷却期设置变更后进入打印页时，只有新旧值都已知且不同才提示重新生成。
+     */
+    val MIGRATION_20_21: Migration = object : Migration(20, 21) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `plan` ADD COLUMN `coolingDays` INTEGER NOT NULL DEFAULT 0",
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -455,5 +483,7 @@ object RecollectMigrations {
         MIGRATION_16_17,
         MIGRATION_17_18,
         MIGRATION_18_19,
+        MIGRATION_19_20,
+        MIGRATION_20_21,
     )
 }

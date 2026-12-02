@@ -27,6 +27,14 @@ data class PlanningSettings(
             .takeWhile { !it.isAfter(planEndDate) }
         return copy(dailyAvailableMinutes = days.associateWith { minutes })
     }
+
+    /**
+     * 应用「同题复排冷却期」设置（天）；只影响下一份生成的计划。
+     *
+     * 调度器要求非负，0 表示关闭冷却；设置界面从 1 天起，这里不做额外收敛。
+     */
+    fun withCoolingDays(days: Int): PlanningSettings =
+        copy(coolingPeriodDays = days)
 }
 
 /** 打印输入（planning.md `PrintJob`）；打印层只消费本对象，不重新分页（R-02）。 */

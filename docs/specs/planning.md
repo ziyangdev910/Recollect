@@ -78,7 +78,7 @@ data class PlanningSettings(
     val planStartDate: LocalDate,          // 默认：明天（defaultPlanSettings，2026-11-29 用户要求）
     val planEndDate: LocalDate,            // 默认：planStartDate + 6（共 7 天）
     val dailyAvailableMinutes: Map<LocalDate, Int>, // 缺失默认 60
-    val coolingPeriodDays: Int = 7,      // >= 0；0 = 关闭冷却（内部/测试），负数非法（C-057 方案 D）
+    val coolingPeriodDays: Int = 7,      // >= 0；0 = 关闭冷却（内部/测试），负数非法；设置界面 1～30（2026-12-02 用户要求）
     // C-091 方案 A：生产模板为四角标记预留 14mm 角区，内容区从 26mm 开始。
     val template: TemplateGeometry = TemplateGeometry.a4Print()
 )
@@ -154,8 +154,10 @@ interface KnowledgeTextMeasurer {   // 定义在 core/common；feature/print 实
 
 - 默认日期范围（2026-11-29 用户要求）：`PlanPreviewViewModel.refreshIfNeeded` 先查 `activePlanCovering(today)`，有则复用该计划范围；否则从最近已完成计划（`latestCompletedPlan()`）的结束日次日开始 7 天，且不早于明天；没有已完成计划（或它结束已久）时填入「明天起 7 天」（`defaultPlanSettings`）。首次使用从明天开始安排——新知识点次日才到期，当天录入的错题不在当天复习；完成确认后无缝开启下一段，避免空档。用户可在日期范围卡中调整起止日期（最多 7 天）。
 - **始终检测**：加载已有计划时（进入页默认范围加载、手动切换日期范围、或切回已有范围）都执行题库/时长检测，检测先于 PDF 渲染，提示不因渲染耗时而延迟。
-- 打开已有计划时判断题库是否与生成时不同：任一未归档题目在计划 `createdAt` 之后被新增/编辑（`Question.updatedAt` 晚于计划 `createdAt`），或计划中已排入/推迟/告警的题目已不在未归档题库（被归档），则提示「题库已更新，是否重新生成计划？」。确认后走 `regenerate()`；取消则保持当前计划，同一日期范围不再重复询问。
-- 每日复习时长同样参与判断（2026-11-28 用户要求）：计划头 `plan.dailyMinutes` 记录生成时的分钟数（schema v17）；打开已有计划时若该值 > 0 且与当前设置不同，提示「复习时长已更新，是否重新生成计划？」；两者同时变化时提示「计划已过期」。旧计划 `dailyMinutes = 0`（v17 前）视为未知，不据此提示。取消（保持当前计划）对同一日期范围同时忽略题库与时长提示。
+- 打开已有计划时判断题库是否与生成时不同：任一未归档题目在计划 `createdAt` 之后被新增/编辑（`Question.updatedAt` 晚于计划 `createdAt`），或计划中已排入/推迟/告警的题目已不在未归档题库（被归档），则提示「题库已更新，是否重新生成计划？」。确认后走 `regenerate()`；取消则保持当前计划，并按下方指纹规则决定是否再次询问。
+- 每日复习时长同样参与判断（2026-11-28 用户要求）：计划头 `plan.dailyMinutes` 记录生成时的分钟数（schema v17）；打开已有计划时若该值 > 0 且与当前设置不同，提示「复习时长已更新，是否重新生成计划？」；两者同时变化时提示「计划已过期」。旧计划 `dailyMinutes = 0`（v17 前）视为未知，不据此提示。
+- 同题复排冷却期也参与判断（2026-12-02 用户要求）：计划头 `plan.coolingDays` 记录生成时的天数（schema v21）；若该值 > 0 且与当前设置不同，与题库/时长一起提示重新生成；多项变化时标题为「计划已过期」，仅冷却期变化时为「冷却期已更新」。旧计划 `coolingDays = 0`（v21 前）视为未知，不据此提示。
+- 选择「保持当前计划」后记录当时被检查数据的指纹（计划号、日期范围、题库 `questionId → updatedAt`、已处理题目集合、每日时长、冷却期）；只要指纹不变就不再询问，任一检查项再次变化时重新询问。指纹由 `AppRoot` 持有的 `PlanChangeDismissalStore` 跨 `PlanPreviewViewModel` 实例保存——从首页每次进入打印计划页都会重建 ViewModel，若只放在 ViewModel 内，重新进入会丢失选择并再次询问。显式重新生成时清除指纹。
 - 计划只排入范围内到期的题目，未到期题目本就不在计划中，因此**不得**用“全部题库 vs 计划题目”的集合差异判断变化，避免每次打开都误报。
 - `StoredPlan.createdAt` 与 `EntrySummary.updatedAt` 只用于该判断；`Question.updatedAt` 仅在用户新建/编辑时更新，打印快照、归档、调度等系统写回不改变它。
 - 生成成功后，页面通过 `PlanDocumentGateway.preview(printJob)` 渲染与分享 PDF 相同的 A4 布局页图，打印稿预览占满页面主体；日期范围与唯一导出操作「分享 PDF」（`share`）位于页面底部悬浮栏，不再提供系统打印页（2026-11-27 用户要求）。
